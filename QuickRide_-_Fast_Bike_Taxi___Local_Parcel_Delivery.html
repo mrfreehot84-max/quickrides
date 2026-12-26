@@ -1,0 +1,3233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#111111" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="QuickRide" />
+  <title>QuickRide — Fast Bike Taxi & Local Parcel Delivery</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+          },
+          colors: {
+            qrYellow: '#FFD600',
+            qrYellowHover: '#E6C200',
+            qrBlack: '#111111',
+            qrDark: '#1A1A1A',
+            qrCard: '#222222',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet OpenStreetMap CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Supabase JS v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    * {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background-color: #0B0B0B;
+      color: #111111;
+      overflow-x: hidden;
+    }
+    /* Hide scrollbars cleanly */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* Radar Pulse Animation */
+    @keyframes radarPing {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      70% { transform: scale(2.4); opacity: 0; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .radar-ring {
+      animation: radarPing 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    .radar-ring-delay {
+      animation: radarPing 2s cubic-bezier(0, 0, 0.2, 1) infinite 0.7s;
+    }
+    /* Slide up sheet animation */
+    @keyframes slideUp {
+      from { transform: translateY(24px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-slide-up {
+      animation: slideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    /* Leaflet custom controls */
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(255,255,255,0.75) !important;
+      border-radius: 6px 0 0 0;
+    }
+    .custom-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center bg-[#090909]">
+
+  <!-- Mobile-First App Shell -->
+  <div id="appShell" class="w-full max-w-md min-h-screen bg-[#F6F6F4] relative flex flex-col shadow-2xl overflow-hidden">
+
+    <!-- Top Floating OTP / System Toast -->
+    <div id="topToast" class="fixed top-4 left-1/2 -translate-x-1/2 z-[9999] w-[92%] max-w-sm pointer-events-none transition-all duration-300 opacity-0 -translate-y-6">
+      <div class="bg-[#111111] text-white border-2 border-[#FFD600] rounded-2xl p-3.5 shadow-2xl flex items-center gap-3 pointer-events-auto">
+        <div class="w-10 h-10 rounded-xl bg-[#FFD600] text-[#111111] flex items-center justify-center shrink-0 font-extrabold">
+          <i data-lucide="bell-ring" class="w-5 h-5"></i>
+        </div>
+        <div class="flex-1 min-w-0">
+          <p id="toastTitle" class="text-xs font-bold uppercase tracking-wider text-[#FFD600]">QuickRide Verification</p>
+          <p id="toastMessage" class="text-sm font-semibold text-white truncate">Your OTP is 1234</p>
+        </div>
+        <button onclick="hideToast()" class="text-gray-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 1. SPLASH SCREEN                                          -->
+    <!-- ========================================================= -->
+    <div id="splashScreen" class="fixed inset-0 z-[5000] max-w-md mx-auto bg-[#111111] flex flex-col items-center justify-between p-8 text-center transition-opacity duration-500">
+      <div class="w-full flex justify-end">
+        <span class="text-[11px] font-bold tracking-widest uppercase px-3 py-1 rounded-full bg-[#FFD600]/15 text-[#FFD600] border border-[#FFD600]/30">PWA Ready</span>
+      </div>
+
+      <div class="flex flex-col items-center">
+        <!-- Official QuickRide Detailed Logo Emblem -->
+        <div class="w-32 h-32 rounded-3xl bg-white p-2.5 shadow-[0_0_55px_rgba(255,214,0,0.4)] border-2 border-[#FFD600] mb-6 flex items-center justify-center transform transition-transform duration-700 scale-100">
+          <svg viewBox="0 0 160 160" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="qrBlueSplash" x1="20" y1="20" x2="115" y2="135" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#146BFF"/>
+                <stop offset="100%" stop-color="#0744C4"/>
+              </linearGradient>
+              <linearGradient id="qrOrangeSplash" x1="40" y1="30" x2="145" y2="125" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF8800"/>
+                <stop offset="100%" stop-color="#F25400"/>
+              </linearGradient>
+              <filter id="qrDropSplash" x="-10%" y="-10%" width="120%" height="120%">
+                <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#0A2540" flood-opacity="0.16"/>
+              </filter>
+            </defs>
+            <!-- Subtle Precision Grid / Speed Rings -->
+            <circle cx="74" cy="78" r="56" stroke="#0A58ED" stroke-opacity="0.12" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <circle cx="74" cy="78" r="63" stroke="#FF6B00" stroke-opacity="0.14" stroke-width="1.2"/>
+            <!-- Outer Royal Blue "Q" Ring -->
+            <path d="M107.5 103.5C114.2 96.4 118.2 86.9 118.2 76.5C118.2 53.6 99.6 35 76.7 35C53.8 35 35.2 53.6 35.2 76.5C35.2 99.4 53.8 118 76.7 118C81.8 118 86.6 117.1 91.1 115.4L97.5 123H84.5C55.5 123 32 99.5 32 70.5" fill="none"/>
+            <path d="M76 28C48.4 28 26 50.4 26 78C26 105.6 48.4 128 76 128C82.4 128 88.5 126.8 94.1 124.6L87.8 114.5C84.1 115.8 80.1 116.5 76 116.5C54.7 116.5 37.5 99.3 37.5 78C37.5 56.7 54.7 39.5 76 39.5C95.4 39.5 111.5 53.8 114.1 72.5L125.6 69.8C121.7 46 101 28 76 28Z" fill="url(#qrBlueSplash)" filter="url(#qrDropSplash)"/>
+            <!-- Right Blue Q Arc Segment -->
+            <path d="M125.8 82.5L114.2 84.8C113.1 91.4 110.2 97.4 106 102.3L114.5 110.2C120.7 102.6 124.8 93 125.8 82.5Z" fill="url(#qrBlueSplash)"/>
+            <!-- Inner Vibrant Orange Crescent -->
+            <path d="M76 42.5C56.4 42.5 40.5 58.4 40.5 78C40.5 97.6 56.4 113.5 76 113.5C80.5 113.5 84.8 112.7 88.8 111.1C85.5 111.8 82.1 112.1 78.6 112.1C61.2 112.1 47 98 47 80.5C47 63 61.2 48.9 78.6 48.9C92.5 48.9 104.3 57.9 108.6 70.4L113.8 68.9C109.7 53.6 94.3 42.5 76 42.5Z" fill="url(#qrOrangeSplash)"/>
+            <!-- Dual Sweeping Highway Tail Curves (Blue Left Lane + Orange Right Lane) -->
+            <path d="M51 87.5C68 91.5 84 104.5 95.5 127.5H106.5C94.5 103.5 76.5 90.5 51 87.5Z" fill="url(#qrBlueSplash)"/>
+            <path d="M53.5 84.5C78.5 87.5 98.5 101.5 112.5 127.5H124.5C109.5 100.5 86.5 86.5 53.5 84.5Z" fill="url(#qrOrangeSplash)"/>
+            <!-- Dynamic Orange Forward Express Arrow -->
+            <path d="M77.5 87.5C88.5 75.5 103.5 68.5 120.5 67.2L117.8 55.5L146 72.5L124.2 95.5L121.8 83.2C106.8 83.5 93.2 87.5 82.5 93.2L77.5 87.5Z" fill="url(#qrOrangeSplash)" filter="url(#qrDropSplash)"/>
+            <!-- Gloss Highlight Accent on Arrow -->
+            <path d="M84 85.5C94 76.2 106.5 71.2 121.2 70.2" stroke="#FFD6A5" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+
+        <h1 class="text-4xl font-extrabold tracking-tight">
+          <span class="text-[#2E7DFF]">Quick</span><span class="text-[#FF7A00]">ride</span>
+        </h1>
+        <p class="text-gray-300 text-sm font-medium mt-2 max-w-[260px]" data-i18n="tagline">
+          Fast Bike Taxi & Local Parcel Delivery
+        </p>
+      </div>
+
+      <div class="w-full space-y-3">
+        <div class="w-full bg-white/10 h-1.5 rounded-full overflow-hidden">
+          <div id="splashBar" class="bg-[#FFD600] h-full w-1/3 rounded-full transition-all duration-1000"></div>
+        </div>
+        <p class="text-xs text-gray-400 font-medium">Instant Mobility • Verified Riders • Transparent Fares</p>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- TOP GLOBAL HEADER (Language Switcher & WhatsApp Support)  -->
+    <!-- ========================================================= -->
+    <header id="mainHeader" class="bg-[#111111] text-white px-4 py-3 flex items-center justify-between sticky top-0 z-[1000] shadow-md">
+      <div class="flex items-center gap-2.5">
+        <!-- Official QuickRide Header Logo -->
+        <div class="w-10 h-10 rounded-xl bg-white p-0.5 flex items-center justify-center shrink-0 shadow border border-[#FFD600]">
+          <svg viewBox="0 0 160 160" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M76 28C48.4 28 26 50.4 26 78C26 105.6 48.4 128 76 128C82.4 128 88.5 126.8 94.1 124.6L87.8 114.5C84.1 115.8 80.1 116.5 76 116.5C54.7 116.5 37.5 99.3 37.5 78C37.5 56.7 54.7 39.5 76 39.5C95.4 39.5 111.5 53.8 114.1 72.5L125.6 69.8C121.7 46 101 28 76 28Z" fill="#0A58ED"/>
+            <path d="M125.8 82.5L114.2 84.8C113.1 91.4 110.2 97.4 106 102.3L114.5 110.2C120.7 102.6 124.8 93 125.8 82.5Z" fill="#0A58ED"/>
+            <path d="M76 42.5C56.4 42.5 40.5 58.4 40.5 78C40.5 97.6 56.4 113.5 76 113.5C80.5 113.5 84.8 112.7 88.8 111.1C85.5 111.8 82.1 112.1 78.6 112.1C61.2 112.1 47 98 47 80.5C47 63 61.2 48.9 78.6 48.9C92.5 48.9 104.3 57.9 108.6 70.4L113.8 68.9C109.7 53.6 94.3 42.5 76 42.5Z" fill="#FF6B00"/>
+            <path d="M51 87.5C68 91.5 84 104.5 95.5 127.5H106.5C94.5 103.5 76.5 90.5 51 87.5Z" fill="#0A58ED"/>
+            <path d="M53.5 84.5C78.5 87.5 98.5 101.5 112.5 127.5H124.5C109.5 100.5 86.5 86.5 53.5 84.5Z" fill="#FF6B00"/>
+            <path d="M77.5 87.5C88.5 75.5 103.5 68.5 120.5 67.2L117.8 55.5L146 72.5L124.2 95.5L121.8 83.2C106.8 83.5 93.2 87.5 82.5 93.2L77.5 87.5Z" fill="#FF6B00"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-extrabold text-base tracking-tight leading-none"><span class="text-[#3B82F6]">Quick</span><span class="text-[#FF7A00]">ride</span></span>
+            <span id="roleBadge" class="hidden text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#FFD600] text-[#111111]">Customer</span>
+          </div>
+          <p class="text-[10px] text-gray-400 leading-tight mt-0.5 truncate max-w-[140px]" data-i18n="taglineShort">Bike Taxi & Parcel</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- PWA Install Prompt Button (Visible if installable) -->
+        <button id="installPwaBtn" onclick="triggerPwaInstall()" class="hidden bg-[#FFD600]/15 hover:bg-[#FFD600]/25 text-[#FFD600] border border-[#FFD600]/40 text-xs font-bold px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline" data-i18n="installApp">Install</span>
+        </button>
+
+        <!-- All-Language Instant Translator Dropdown -->
+        <div class="relative">
+          <select id="languageSelector" onchange="changeLanguage(this.value)" aria-label="Select Language"
+            class="appearance-none bg-[#222222] text-white text-xs font-bold pl-7 pr-6 py-2 rounded-xl border border-white/15 focus:outline-none focus:border-[#FFD600] cursor-pointer">
+            <option value="en">English</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+            <option value="ur">اردو (Urdu)</option>
+            <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+            <option value="bn">বাংলা (Bengali)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="mr">मराठी (Marathi)</option>
+          </select>
+          <span class="absolute left-2 top-1/2 -translate-y-1/2 text-xs pointer-events-none">🌐</span>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-gray-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        </div>
+
+        <!-- Help / Support Button -->
+        <button onclick="openSupportModal()" class="bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] text-xs font-extrabold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow transition active:scale-95">
+          <i data-lucide="life-buoy" class="w-3.5 h-3.5"></i>
+          <span data-i18n="helpBtn">Help</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ========================================================= -->
+    <!-- 2. OTP-VERIFIED LOGIN / REGISTRATION SCREEN               -->
+    <!-- ========================================================= -->
+    <main id="authScreen" class="flex-1 flex flex-col justify-between bg-[#111111] text-white overflow-y-auto">
+      <div class="p-6 pt-5 flex flex-col items-center text-center">
+        <!-- Official Detailed Logo Card -->
+        <div class="w-24 h-24 rounded-3xl bg-white p-1.5 shadow-[0_8px_30px_rgba(255,214,0,0.28)] border-2 border-[#FFD600] mb-3.5 flex items-center justify-center">
+          <svg viewBox="0 0 160 160" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="qrBlueAuth" x1="20" y1="20" x2="115" y2="135" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#146BFF"/>
+                <stop offset="100%" stop-color="#0744C4"/>
+              </linearGradient>
+              <linearGradient id="qrOrangeAuth" x1="40" y1="30" x2="145" y2="125" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF8800"/>
+                <stop offset="100%" stop-color="#F25400"/>
+              </linearGradient>
+            </defs>
+            <circle cx="74" cy="78" r="56" stroke="#0A58ED" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path d="M76 28C48.4 28 26 50.4 26 78C26 105.6 48.4 128 76 128C82.4 128 88.5 126.8 94.1 124.6L87.8 114.5C84.1 115.8 80.1 116.5 76 116.5C54.7 116.5 37.5 99.3 37.5 78C37.5 56.7 54.7 39.5 76 39.5C95.4 39.5 111.5 53.8 114.1 72.5L125.6 69.8C121.7 46 101 28 76 28Z" fill="url(#qrBlueAuth)"/>
+            <path d="M125.8 82.5L114.2 84.8C113.1 91.4 110.2 97.4 106 102.3L114.5 110.2C120.7 102.6 124.8 93 125.8 82.5Z" fill="url(#qrBlueAuth)"/>
+            <path d="M76 42.5C56.4 42.5 40.5 58.4 40.5 78C40.5 97.6 56.4 113.5 76 113.5C80.5 113.5 84.8 112.7 88.8 111.1C85.5 111.8 82.1 112.1 78.6 112.1C61.2 112.1 47 98 47 80.5C47 63 61.2 48.9 78.6 48.9C92.5 48.9 104.3 57.9 108.6 70.4L113.8 68.9C109.7 53.6 94.3 42.5 76 42.5Z" fill="url(#qrOrangeAuth)"/>
+            <path d="M51 87.5C68 91.5 84 104.5 95.5 127.5H106.5C94.5 103.5 76.5 90.5 51 87.5Z" fill="url(#qrBlueAuth)"/>
+            <path d="M53.5 84.5C78.5 87.5 98.5 101.5 112.5 127.5H124.5C109.5 100.5 86.5 86.5 53.5 84.5Z" fill="url(#qrOrangeAuth)"/>
+            <path d="M77.5 87.5C88.5 75.5 103.5 68.5 120.5 67.2L117.8 55.5L146 72.5L124.2 95.5L121.8 83.2C106.8 83.5 93.2 87.5 82.5 93.2L77.5 87.5Z" fill="url(#qrOrangeAuth)"/>
+            <path d="M84 85.5C94 76.2 106.5 71.2 121.2 70.2" stroke="#FFD6A5" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+
+        <h2 class="text-2xl font-extrabold tracking-tight"><span class="text-[#3B82F6]">Quick</span><span class="text-[#FF7A00]">ride</span></h2>
+        <p class="text-xs text-gray-300 mt-1" data-i18n="tagline">Fast Bike Taxi & Local Parcel Delivery</p>
+
+        <!-- Mode Toggle: ONLY Customer Mode & Rider Mode -->
+        <div class="w-full bg-[#1E1E1E] p-1.5 rounded-2xl grid grid-cols-2 gap-1.5 mt-6 border border-white/10">
+          <button id="toggleCustomerBtn" onclick="setLoginRole('customer')" class="py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all bg-[#FFD600] text-[#111111] shadow">
+            <span data-i18n="customerMode">Customer Mode</span>
+          </button>
+          <button id="toggleRiderBtn" onclick="setLoginRole('rider')" class="py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all text-gray-300 hover:text-white">
+            <span data-i18n="riderMode">Rider Mode</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Rounded White Card for Form -->
+      <div class="bg-white text-[#111111] rounded-t-3xl p-6 pb-8 shadow-2xl flex-1 animate-slide-up">
+        <!-- Step 1: Enter Details & Send OTP -->
+        <div id="authStep1" class="space-y-4">
+          <div>
+            <span id="authRoleBanner" class="inline-block text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-[#FFD600]/25 text-[#111111] mb-2" data-i18n="welcomeCustomer">
+              Book Instant Rides & Parcels
+            </span>
+            <h3 class="text-xl font-extrabold text-[#111111]" data-i18n="loginTitle">Verify Mobile Number</h3>
+            <p class="text-xs text-gray-500 mt-0.5" data-i18n="loginSubtitle">Enter your details to receive a 4-digit verification code</p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-gray-700 mb-1.5" data-i18n="fullNameLabel">Full Name</label>
+            <div class="relative">
+              <i data-lucide="user" class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="authNameInput" type="text" placeholder="Enter your full name"
+                class="w-full pl-10 pr-4 py-3 rounded-2xl bg-gray-100 border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#111111] focus:bg-white transition" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-gray-700 mb-1.5" data-i18n="mobileLabel">10-Digit Mobile Number</label>
+            <div class="relative flex items-center">
+              <span class="absolute left-3.5 text-sm font-extrabold text-gray-700">+91</span>
+              <input id="authPhoneInput" type="tel" maxlength="10" inputmode="numeric" placeholder="9876543210"
+                class="w-full pl-12 pr-4 py-3 rounded-2xl bg-gray-100 border border-gray-200 text-sm font-semibold tracking-wider focus:outline-none focus:border-[#111111] focus:bg-white transition" />
+            </div>
+          </div>
+
+          <!-- Rider Extra Field: Vehicle Number + Welcome Bonus Badge -->
+          <div id="riderSignupFields" class="hidden space-y-3 pt-1">
+            <div>
+              <label class="block text-xs font-bold text-gray-700 mb-1.5" data-i18n="bikeNumberLabel">Bike Registration Number</label>
+              <div class="relative">
+                <i data-lucide="bike" class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <input id="authBikeInput" type="text" placeholder="e.g. UP32 AB 1234"
+                  class="w-full pl-10 pr-4 py-3 rounded-2xl bg-gray-100 border border-gray-200 text-sm font-semibold uppercase focus:outline-none focus:border-[#111111] focus:bg-white transition" />
+              </div>
+            </div>
+            <div class="bg-[#FFD600]/20 border border-[#FFD600] rounded-2xl p-3 flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-[#111111] text-[#FFD600] flex items-center justify-center shrink-0">
+                <i data-lucide="gift" class="w-4 h-4"></i>
+              </div>
+              <p class="text-xs font-bold text-[#111111]" data-i18n="riderBonusNote">
+                New Riders get ₹50 Free Welcome Wallet Credit instantly!
+              </p>
+            </div>
+          </div>
+
+          <button onclick="sendLoginOtp()" class="w-full bg-[#111111] hover:bg-black text-[#FFD600] font-extrabold text-sm py-3.5 rounded-2xl shadow-lg flex items-center justify-center gap-2 transition active:scale-[0.98] mt-2">
+            <span data-i18n="sendOtpBtn">Send OTP</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Step 2: 4-Digit OTP Verification -->
+        <div id="authStep2" class="hidden space-y-5">
+          <div>
+            <button onclick="backToStep1()" class="text-xs font-bold text-gray-500 hover:text-[#111111] flex items-center gap-1 mb-3">
+              <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+              <span data-i18n="changeNumber">Change Number</span>
+            </button>
+            <h3 class="text-xl font-extrabold text-[#111111]" data-i18n="enterOtpTitle">Enter 4-Digit OTP</h3>
+            <p class="text-xs text-gray-500 mt-1">
+              <span data-i18n="otpSentTo">Verification code sent to</span>
+              <span id="displayOtpPhone" class="font-bold text-[#111111]">+91 XXXXXXXXXX</span>
+            </p>
+          </div>
+
+          <!-- Prominent Persistent Yellow & Black OTP Display Banner + Auto-Fill Button -->
+          <div id="otpVisibleBanner" class="bg-[#111111] border-2 border-[#FFD600] rounded-2xl p-4 shadow-lg flex items-center justify-between gap-3">
+            <div>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-gray-300" data-i18n="yourOtpBannerLabel">Your Verification OTP is:</p>
+              <p id="visibleGeneratedOtpCode" class="text-3xl font-extrabold tracking-[0.22em] text-[#FFD600] mt-0.5 select-all">0000</p>
+            </div>
+            <button type="button" onclick="autoFillGeneratedOtp()" class="bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] font-extrabold text-xs px-3.5 py-2.5 rounded-xl shadow flex items-center gap-1.5 shrink-0 transition active:scale-95">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span data-i18n="autoFillOtpBtn">Tap to Auto-Fill OTP</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-4 gap-3 my-2">
+            <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" class="otp-digit w-full h-14 text-center text-2xl font-extrabold text-[#111111] rounded-2xl bg-gray-100 border-2 border-gray-300 focus:border-[#111111] focus:bg-[#FFD600]/20 focus:outline-none" style="-webkit-text-security: none;" />
+            <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="otp-digit w-full h-14 text-center text-2xl font-extrabold text-[#111111] rounded-2xl bg-gray-100 border-2 border-gray-300 focus:border-[#111111] focus:bg-[#FFD600]/20 focus:outline-none" style="-webkit-text-security: none;" />
+            <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="otp-digit w-full h-14 text-center text-2xl font-extrabold text-[#111111] rounded-2xl bg-gray-100 border-2 border-gray-300 focus:border-[#111111] focus:bg-[#FFD600]/20 focus:outline-none" style="-webkit-text-security: none;" />
+            <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="otp-digit w-full h-14 text-center text-2xl font-extrabold text-[#111111] rounded-2xl bg-gray-100 border-2 border-gray-300 focus:border-[#111111] focus:bg-[#FFD600]/20 focus:outline-none" style="-webkit-text-security: none;" />
+          </div>
+
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-gray-500" data-i18n="didntReceiveOtp">Didn't receive code?</span>
+            <button onclick="resendLoginOtp()" class="font-extrabold text-[#111111] underline" data-i18n="resendOtp">Resend OTP</button>
+          </div>
+
+          <button id="verifyOtpBtn" onclick="verifyLoginOtp()" class="w-full bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] font-extrabold text-sm py-3.5 rounded-2xl shadow-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            <span data-i18n="verifyContinueBtn">Verify & Continue</span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- 3. CUSTOMER MODE DASHBOARD                                -->
+    <!-- ========================================================= -->
+    <section id="customerApp" class="hidden flex-1 flex flex-col relative pb-20 overflow-y-auto no-scrollbar">
+
+      <!-- TAB 1: HOME (Interactive Map + Booking Bottom Sheet) -->
+      <div id="custTabHome" class="flex-1 flex flex-col">
+        <!-- Top Half: Interactive OpenStreetMap (Leaflet) -->
+        <div class="relative w-full h-[44vh] min-h-[270px] bg-gray-200 shrink-0">
+          <div id="customerMap" class="w-full h-full z-10"></div>
+
+          <!-- Floating Quick Location Preset Pills -->
+          <div class="absolute top-3 left-3 right-3 z-[400] flex gap-2 overflow-x-auto no-scrollbar">
+            <button onclick="applyRoutePreset(0)" class="bg-[#111111]/90 backdrop-blur text-white text-[11px] font-bold px-3 py-1.5 rounded-full shadow border border-white/15 shrink-0 flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-[#FFD600]"></span> Station → Metro Hub
+            </button>
+            <button onclick="applyRoutePreset(1)" class="bg-[#111111]/90 backdrop-blur text-white text-[11px] font-bold px-3 py-1.5 rounded-full shadow border border-white/15 shrink-0 flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Civil Lines → IT Park
+            </button>
+            <button onclick="applyRoutePreset(2)" class="bg-[#111111]/90 backdrop-blur text-white text-[11px] font-bold px-3 py-1.5 rounded-full shadow border border-white/15 shrink-0 flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-sky-400"></span> City Mall → Airport
+            </button>
+          </div>
+
+          <!-- Live Distance Pill on Map -->
+          <div class="absolute bottom-7 right-3 z-[400] bg-[#111111] text-[#FFD600] px-3 py-1.5 rounded-xl shadow-lg border border-[#FFD600]/40 text-xs font-extrabold flex items-center gap-1.5">
+            <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+            <span id="mapDistanceBadge">3.5 km</span>
+          </div>
+        </div>
+
+        <!-- Bottom Half: Rounded-t-3xl Slide-Up Booking / Active Ride Card -->
+        <div class="bg-white rounded-t-3xl -mt-5 z-20 p-5 shadow-[0_-10px_30px_rgba(0,0,0,0.08)] flex-1 space-y-4">
+
+          <!-- A. BOOKING FORM (Shown when no active order) -->
+          <div id="bookingPanel" class="space-y-4">
+            <!-- Service Type Selector: Bike Taxi vs Local Parcel -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button id="serviceBikeBtn" onclick="selectServiceType('bike')" class="p-3 rounded-2xl border-2 border-[#111111] bg-[#FFD600]/20 flex items-center gap-3 text-left transition">
+                <div class="w-10 h-10 rounded-xl bg-[#111111] text-[#FFD600] flex items-center justify-center shrink-0">
+                  <i data-lucide="bike" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <p class="text-xs font-extrabold text-[#111111]" data-i18n="bikeTaxi">Bike Taxi</p>
+                  <p class="text-[10px] font-semibold text-gray-600" data-i18n="beatTraffic">Beat Traffic</p>
+                </div>
+              </button>
+
+              <button id="serviceParcelBtn" onclick="selectServiceType('parcel')" class="p-3 rounded-2xl border-2 border-gray-200 bg-gray-50 flex items-center gap-3 text-left transition">
+                <div class="w-10 h-10 rounded-xl bg-gray-200 text-[#111111] flex items-center justify-center shrink-0">
+                  <i data-lucide="package" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <p class="text-xs font-extrabold text-[#111111]" data-i18n="localParcel">Local Parcel</p>
+                  <p class="text-[10px] font-semibold text-gray-600" data-i18n="instantDoorstep">Doorstep Drop</p>
+                </div>
+              </button>
+            </div>
+
+            <!-- Pickup & Drop Inputs -->
+            <div class="bg-gray-50 border border-gray-200 rounded-2xl p-3 space-y-2.5 relative">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0"></span>
+                <input id="pickupInput" type="text" value="Central Railway Station, Gate 1" oninput="handleLocationTextChange()"
+                  placeholder="Enter pickup location" class="w-full bg-transparent text-xs font-bold text-[#111111] focus:outline-none" />
+              </div>
+              <div class="border-t border-dashed border-gray-300 ml-5"></div>
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-[#FFD600] ring-4 ring-[#FFD600]/30 border border-[#111111] shrink-0"></span>
+                <input id="dropInput" type="text" value="Tech Park Metro Plaza" oninput="handleLocationTextChange()"
+                  placeholder="Enter drop location" class="w-full bg-transparent text-xs font-bold text-[#111111] focus:outline-none" />
+              </div>
+            </div>
+
+            <!-- Parcel Receiver Details (Visible only when Local Parcel is selected) -->
+            <div id="parcelFieldsBox" class="hidden bg-[#FFD600]/10 border border-[#FFD600] rounded-2xl p-3.5 space-y-2.5">
+              <p class="text-xs font-extrabold text-[#111111] flex items-center gap-1.5">
+                <i data-lucide="package-check" class="w-4 h-4"></i>
+                <span data-i18n="parcelDetailsTitle">Receiver & Package Details</span>
+              </p>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="receiverNameInput" type="text" placeholder="Receiver Name"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#111111]" />
+                <input id="receiverPhoneInput" type="tel" maxlength="10" placeholder="Receiver Phone"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#111111]" />
+              </div>
+              <select id="parcelItemTypeInput" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#111111]">
+                <option value="Documents & Keys">Documents & Keys (Up to 2 kg)</option>
+                <option value="Food & Tiffin Box">Food & Tiffin Box</option>
+                <option value="Electronics / Box">Electronics / Small Box (Up to 5 kg)</option>
+                <option value="Clothing & Gifts">Clothing & Gifts</option>
+              </select>
+            </div>
+
+            <!-- Promo Code Box (QUICK10 -> ₹10 instant discount) -->
+            <div class="flex items-center gap-2">
+              <div class="relative flex-1">
+                <i data-lucide="ticket-percent" class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="promoCodeInput" type="text" placeholder="Promo code (Try QUICK10)"
+                  class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-gray-100 border border-gray-200 text-xs font-bold uppercase focus:outline-none focus:border-[#111111]" />
+              </div>
+              <button onclick="applyPromoCode()" class="bg-[#111111] text-[#FFD600] text-xs font-extrabold px-4 py-2.5 rounded-xl hover:bg-black transition">
+                <span data-i18n="applyBtn">Apply</span>
+              </button>
+            </div>
+            <p id="promoStatusMsg" class="hidden text-[11px] font-bold text-emerald-600 -mt-2"></p>
+
+            <!-- Fare Breakdown & Payment Method Card -->
+            <div class="bg-[#111111] text-white rounded-2xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between text-xs text-gray-300">
+                <span><span data-i18n="distanceLabel">Distance</span> (<span id="fareKmText">3.5</span> km)</span>
+                <span class="text-[11px] text-gray-400">₹15 (2km) + ₹6/km</span>
+              </div>
+              <div id="discountRow" class="hidden flex items-center justify-between text-xs text-emerald-400 font-bold">
+                <span>Promo Discount (QUICK10)</span>
+                <span>- ₹10</span>
+              </div>
+              <div class="border-t border-white/15 pt-2 flex items-center justify-between">
+                <div>
+                  <p class="text-[11px] text-gray-400 uppercase font-bold" data-i18n="totalFare">Total Fare</p>
+                  <p class="text-2xl font-extrabold text-[#FFD600]">₹<span id="totalFareAmount">24</span></p>
+                </div>
+                <div class="text-right">
+                  <label class="block text-[10px] text-gray-400 font-bold uppercase mb-1" data-i18n="payMode">Pay to Rider</label>
+                  <select id="paymentMethodSelect" class="bg-[#222222] text-white text-xs font-bold px-2.5 py-1.5 rounded-xl border border-white/15 focus:outline-none">
+                    <option value="Cash">💵 Cash</option>
+                    <option value="UPI">📲 UPI Direct</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Confirm Booking CTA -->
+            <button id="confirmBookingBtn" onclick="createBookingOrder()" class="w-full bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] font-extrabold text-sm py-4 rounded-2xl shadow-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
+              <i data-lucide="zap" class="w-4 h-4 fill-current"></i>
+              <span data-i18n="confirmBookingBtn">Confirm Booking</span>
+            </button>
+          </div>
+
+          <!-- B. RADAR SEARCHING SCREEN (Shown when order status === 'pending') -->
+          <div id="searchingRadarPanel" class="hidden py-6 flex flex-col items-center text-center space-y-5">
+            <div class="relative w-24 h-24 flex items-center justify-center my-2">
+              <span class="absolute inset-0 rounded-full bg-[#FFD600]/40 radar-ring"></span>
+              <span class="absolute inset-0 rounded-full bg-[#FFD600]/30 radar-ring-delay"></span>
+              <div class="relative w-16 h-16 rounded-full bg-[#111111] text-[#FFD600] flex items-center justify-center shadow-xl border-2 border-[#FFD600]">
+                <i data-lucide="radar" class="w-8 h-8 animate-pulse"></i>
+              </div>
+            </div>
+
+            <div>
+              <h3 class="text-lg font-extrabold text-[#111111]" data-i18n="searchingRider">Searching for nearby Rider...</h3>
+              <p class="text-xs text-gray-500 mt-1" data-i18n="connectingPartner">Connecting you with the closest verified QuickRide captain</p>
+            </div>
+
+            <div class="w-full bg-gray-100 rounded-2xl p-3.5 text-left text-xs space-y-1.5 border border-gray-200">
+              <div class="flex justify-between font-bold">
+                <span class="text-gray-500">Order ID:</span>
+                <span id="searchingOrderId" class="text-[#111111]">#QR-0000</span>
+              </div>
+              <div class="flex justify-between font-bold">
+                <span class="text-gray-500">Estimated Fare:</span>
+                <span id="searchingOrderFare" class="text-[#111111]">₹24</span>
+              </div>
+            </div>
+
+            <button onclick="openCancelReasonModal()" class="w-full py-3 rounded-2xl border-2 border-red-200 text-red-600 font-extrabold text-xs hover:bg-red-50 transition">
+              <span data-i18n="cancelBookingBtn">Cancel Request</span>
+            </button>
+          </div>
+
+          <!-- C. ACTIVE RIDE SCREEN (Shown when order status === 'accepted' or 'started') -->
+          <div id="activeRidePanel" class="hidden space-y-4">
+            <div class="flex items-center justify-between">
+              <span id="activeRideStatusBadge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
+                Rider Assigned • Arriving Soon
+              </span>
+              <span class="text-sm font-extrabold text-[#111111]">₹<span id="activeRideFare">24</span></span>
+            </div>
+
+            <!-- 4-Digit Ride Start OTP Card -->
+            <div id="rideStartOtpBanner" class="bg-[#111111] text-white rounded-2xl p-4 flex items-center justify-between border-2 border-[#FFD600]">
+              <div>
+                <p class="text-[11px] uppercase tracking-wider font-bold text-[#FFD600]" data-i18n="rideStartOtpLabel">Share Start OTP with Rider</p>
+                <p class="text-[11px] text-gray-300 mt-0.5" data-i18n="otpSecurityNote">Required to begin your trip safely</p>
+              </div>
+              <div id="customerRideOtpDigits" class="flex gap-1.5">
+                <span class="w-8 h-9 rounded-lg bg-[#FFD600] text-[#111111] font-extrabold text-lg flex items-center justify-center">4</span>
+                <span class="w-8 h-9 rounded-lg bg-[#FFD600] text-[#111111] font-extrabold text-lg flex items-center justify-center">8</span>
+                <span class="w-8 h-9 rounded-lg bg-[#FFD600] text-[#111111] font-extrabold text-lg flex items-center justify-center">2</span>
+                <span class="w-8 h-9 rounded-lg bg-[#FFD600] text-[#111111] font-extrabold text-lg flex items-center justify-center">9</span>
+              </div>
+            </div>
+
+            <!-- Assigned Rider Info Card -->
+            <div class="bg-gray-50 border border-gray-200 rounded-2xl p-3.5 flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded-2xl bg-[#111111] text-[#FFD600] flex items-center justify-center font-extrabold text-lg">
+                  <i data-lucide="user-check" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <p id="assignedRiderName" class="text-sm font-extrabold text-[#111111]">Verified Captain</p>
+                  <p id="assignedRiderBike" class="text-xs font-bold text-gray-500 uppercase">UP32 QR 9901</p>
+                  <div class="flex items-center gap-1 text-[11px] font-bold text-amber-600 mt-0.5">
+                    <span>★ 4.9</span>
+                    <span class="text-gray-400">• Verified Partner</span>
+                  </div>
+                </div>
+              </div>
+              <a id="whatsappRiderLink" href="https://wa.me/917055408824" target="_blank" class="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow hover:bg-emerald-600 transition" title="Chat on WhatsApp">
+                <i data-lucide="message-circle" class="w-5 h-5"></i>
+              </a>
+            </div>
+
+            <!-- Safety / SOS & Cancel Controls -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button onclick="openSosModal()" class="py-3 px-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow transition">
+                <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                <span data-i18n="sosShareBtn">Safety / SOS</span>
+              </button>
+              <button id="activeCancelBtn" onclick="openCancelReasonModal()" class="py-3 px-3 rounded-2xl bg-gray-200 hover:bg-gray-300 text-[#111111] font-extrabold text-xs flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="x-circle" class="w-4 h-4"></i>
+                <span data-i18n="cancelRideBtn">Cancel Ride</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- TAB 2: TRAVEL (Bike Taxi & Ride History) -->
+      <div id="custTabTravel" class="hidden p-5 space-y-4">
+        <div class="bg-[#111111] text-white rounded-3xl p-5 flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-extrabold" data-i18n="travelHistoryTitle">Bike Taxi & Ride History</h2>
+            <p class="text-xs text-gray-400 mt-0.5" data-i18n="travelHistorySub">Your completed and ongoing trips</p>
+          </div>
+          <button onclick="switchCustomerTab('home', 'bike')" class="bg-[#FFD600] text-[#111111] text-xs font-extrabold px-3.5 py-2 rounded-xl">
+            + New Ride
+          </button>
+        </div>
+        <div id="travelHistoryList" class="space-y-3"></div>
+      </div>
+
+      <!-- TAB 3: PARCEL (Local Parcel Delivery & Tracking) -->
+      <div id="custTabParcel" class="hidden p-5 space-y-4">
+        <div class="bg-[#111111] text-white rounded-3xl p-5 flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-extrabold" data-i18n="parcelTabTitle">Local Parcel Deliveries</h2>
+            <p class="text-xs text-gray-400 mt-0.5" data-i18n="parcelTabSub">Track instant doorstep package deliveries</p>
+          </div>
+          <button onclick="switchCustomerTab('home', 'parcel')" class="bg-[#FFD600] text-[#111111] text-xs font-extrabold px-3.5 py-2 rounded-xl">
+            + Send Parcel
+          </button>
+        </div>
+        <div id="parcelHistoryList" class="space-y-3"></div>
+      </div>
+
+      <!-- TAB 4: PROFILE (User Details, Saved Addresses, Language, Logout) -->
+      <div id="custTabProfile" class="hidden p-5 space-y-4">
+        <div class="bg-[#111111] text-white rounded-3xl p-5 flex items-center gap-4">
+          <div class="w-14 h-14 rounded-2xl bg-[#FFD600] text-[#111111] font-extrabold text-xl flex items-center justify-center shrink-0">
+            <span id="profileInitials">QR</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <h3 id="profileUserName" class="text-lg font-extrabold truncate">Customer Name</h3>
+            <p id="profileUserPhone" class="text-xs text-gray-300 font-semibold">+91 0000000000</p>
+            <span class="inline-block mt-1 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Verified Member</span>
+          </div>
+        </div>
+
+        <!-- Saved Addresses -->
+        <div class="bg-white rounded-3xl p-4 border border-gray-200 space-y-3">
+          <h4 class="text-xs font-extrabold uppercase tracking-wider text-gray-500" data-i18n="savedAddresses">Saved Addresses</h4>
+          <div onclick="useSavedAddress('Home: Sector 14, Green Park Avenue')" class="p-3 rounded-2xl bg-gray-50 hover:bg-[#FFD600]/15 cursor-pointer flex items-center gap-3 transition">
+            <div class="w-9 h-9 rounded-xl bg-[#111111] text-[#FFD600] flex items-center justify-center shrink-0">
+              <i data-lucide="home" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-xs font-extrabold text-[#111111]">Home</p>
+              <p class="text-[11px] text-gray-500">Sector 14, Green Park Avenue</p>
+            </div>
+          </div>
+          <div onclick="useSavedAddress('Work: Cyber Tower, IT Corridor')" class="p-3 rounded-2xl bg-gray-50 hover:bg-[#FFD600]/15 cursor-pointer flex items-center gap-3 transition">
+            <div class="w-9 h-9 rounded-xl bg-[#111111] text-[#FFD600] flex items-center justify-center shrink-0">
+              <i data-lucide="briefcase" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-xs font-extrabold text-[#111111]">Work</p>
+              <p class="text-[11px] text-gray-500">Cyber Tower, IT Corridor</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Language & Support Quick Actions -->
+        <div class="bg-white rounded-3xl p-4 border border-gray-200 space-y-2.5">
+          <div class="flex items-center justify-between p-2">
+            <span class="text-xs font-extrabold text-[#111111]" data-i18n="appLanguage">App Language</span>
+            <select onchange="changeLanguage(this.value)" id="profileLangSelect" class="bg-gray-100 text-xs font-bold px-3 py-2 rounded-xl border border-gray-200">
+              <option value="en">English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="ur">اردو (Urdu)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="mr">मराठी (Marathi)</option>
+            </select>
+          </div>
+          <button onclick="openSupportModal()" class="w-full p-3 rounded-2xl bg-gray-50 hover:bg-gray-100 flex items-center justify-between text-xs font-extrabold text-[#111111]">
+            <span class="flex items-center gap-2"><i data-lucide="headphones" class="w-4 h-4"></i> <span data-i18n="supportCenter">24/7 Support & AI Assistant</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+          </button>
+        </div>
+
+        <button onclick="logoutUser()" class="w-full py-3.5 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 font-extrabold text-xs flex items-center justify-center gap-2 border border-red-200 transition">
+          <i data-lucide="log-out" class="w-4 h-4"></i>
+          <span data-i18n="logoutBtn">Logout</span>
+        </button>
+      </div>
+
+      <!-- Fixed Bottom Navigation Bar (4 Tabs: Home, Travel, Parcel, Profile) -->
+      <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-[#111111] text-white border-t border-white/10 px-3 py-2 grid grid-cols-4 z-[900]">
+        <button onclick="switchCustomerTab('home')" id="navBtnHome" class="flex flex-col items-center justify-center py-1 text-[#FFD600] transition">
+          <i data-lucide="home" class="w-5 h-5"></i>
+          <span class="text-[10px] font-extrabold mt-1" data-i18n="navHome">Home</span>
+        </button>
+        <button onclick="switchCustomerTab('travel')" id="navBtnTravel" class="flex flex-col items-center justify-center py-1 text-gray-400 hover:text-white transition">
+          <i data-lucide="bike" class="w-5 h-5"></i>
+          <span class="text-[10px] font-bold mt-1" data-i18n="navTravel">Travel</span>
+        </button>
+        <button onclick="switchCustomerTab('parcel')" id="navBtnParcel" class="flex flex-col items-center justify-center py-1 text-gray-400 hover:text-white transition">
+          <i data-lucide="package" class="w-5 h-5"></i>
+          <span class="text-[10px] font-bold mt-1" data-i18n="navParcel">Parcel</span>
+        </button>
+        <button onclick="switchCustomerTab('profile')" id="navBtnProfile" class="flex flex-col items-center justify-center py-1 text-gray-400 hover:text-white transition">
+          <i data-lucide="user" class="w-5 h-5"></i>
+          <span class="text-[10px] font-bold mt-1" data-i18n="navProfile">Profile</span>
+        </button>
+      </nav>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 4. RIDER / PARTNER MODE DASHBOARD                         -->
+    <!-- ========================================================= -->
+    <section id="riderApp" class="hidden flex-1 flex flex-col p-4 space-y-4 overflow-y-auto pb-10">
+      <!-- Rider Wallet & Duty Card -->
+      <div class="bg-[#111111] text-white rounded-3xl p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-[11px] uppercase tracking-wider text-gray-400 font-bold" data-i18n="riderWalletTitle">Prepaid Commission Wallet</p>
+            <p class="text-3xl font-extrabold text-[#FFD600] mt-0.5">₹<span id="riderWalletBalance">50.00</span></p>
+          </div>
+          <button onclick="openWalletRechargeModal()" class="bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] text-xs font-extrabold px-3.5 py-2.5 rounded-2xl shadow flex items-center gap-1.5 transition active:scale-95">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span data-i18n="rechargeWalletBtn">Recharge Wallet via UPI</span>
+          </button>
+        </div>
+
+        <div class="border-t border-white/10 pt-3 flex items-center justify-between">
+          <div>
+            <p id="riderDutyTitle" class="text-sm font-extrabold text-white" data-i18n="youAreOffline">You are Offline</p>
+            <p class="text-[11px] text-gray-400" data-i18n="minWalletRule">Minimum ₹10 wallet balance required to go Online</p>
+          </div>
+          <!-- Online / Offline Toggle -->
+          <button id="riderOnlineToggleBtn" onclick="toggleRiderOnlineStatus()" class="w-16 h-9 rounded-full bg-gray-700 p-1 transition-colors flex items-center">
+            <span id="riderOnlineKnob" class="w-7 h-7 rounded-full bg-white shadow transform transition-transform translate-x-0"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Rider Active Assigned Order Card -->
+      <div id="riderActiveOrderCard" class="hidden bg-white border-2 border-[#111111] rounded-3xl p-5 shadow-lg space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="px-3 py-1 rounded-full bg-[#FFD600] text-[#111111] text-xs font-extrabold uppercase">Current Trip</span>
+          <span class="text-lg font-extrabold text-[#111111]">₹<span id="riderCurrentFare">0</span></span>
+        </div>
+
+        <div class="space-y-2 text-xs bg-gray-50 p-3.5 rounded-2xl border border-gray-200">
+          <p class="font-bold text-gray-500">Customer: <span id="riderCustName" class="text-[#111111] font-extrabold">Name</span> (<span id="riderCustPhone">Phone</span>)</p>
+          <p class="font-bold text-emerald-700">Pickup: <span id="riderPickupText" class="text-[#111111]">Pickup</span></p>
+          <p class="font-bold text-amber-700">Drop: <span id="riderDropText" class="text-[#111111]">Drop</span></p>
+          <div id="riderParcelInfo" class="hidden pt-1 border-t border-gray-200 text-indigo-700 font-bold"></div>
+        </div>
+
+        <!-- Step A: Enter Customer 4-Digit OTP to Start Ride -->
+        <div id="riderStartOtpBox" class="space-y-2.5">
+          <label class="block text-xs font-extrabold text-[#111111]" data-i18n="enterCustOtpLabel">Enter Customer's 4-Digit Start OTP</label>
+          <div class="flex gap-2">
+            <input id="riderStartOtpInput" type="tel" maxlength="4" inputmode="numeric" placeholder="4-digit OTP"
+              class="flex-1 px-4 py-3 rounded-2xl bg-gray-100 border border-gray-300 text-center text-lg font-extrabold tracking-widest focus:outline-none focus:border-[#111111]" />
+            <button onclick="riderVerifyStartOtp()" class="bg-[#111111] text-[#FFD600] font-extrabold text-xs px-5 rounded-2xl hover:bg-black transition">
+              <span data-i18n="startRideBtn">Start Ride</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step B: Complete Ride Button (Shown after OTP verified) -->
+        <div id="riderCompleteBox" class="hidden space-y-2">
+          <p class="text-[11px] text-gray-500 font-semibold text-center">Completing trip deducts 15% platform commission (min ₹5) from wallet.</p>
+          <button onclick="riderCompleteRide()" class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg transition">
+            <span data-i18n="completeRideBtn">Complete Ride & Collect Fare</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Pending Orders Feed -->
+      <div class="space-y-2.5 flex-1">
+        <div class="flex items-center justify-between px-1">
+          <h3 class="text-sm font-extrabold text-[#111111]" data-i18n="liveRequestsTitle">Live Ride & Parcel Requests</h3>
+          <span class="text-[11px] font-bold text-gray-500 flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> Auto-sync (3s)
+          </span>
+        </div>
+
+        <div id="riderOrdersFeed" class="space-y-3">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Rider Footer Info & Logout -->
+      <div class="bg-white rounded-2xl p-3.5 border border-gray-200 flex items-center justify-between">
+        <div>
+          <p id="riderFooterName" class="text-xs font-extrabold text-[#111111]">Captain</p>
+          <p id="riderFooterBike" class="text-[11px] font-bold text-gray-500 uppercase">BIKE-0000</p>
+        </div>
+        <button onclick="logoutUser()" class="px-3.5 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-extrabold border border-red-200">
+          <span data-i18n="logoutBtn">Logout</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 5. HIDDEN OWNER ADMIN PANEL (Only via ?admin=subhnn)      -->
+    <!-- ========================================================= -->
+    <section id="adminPortalScreen" class="hidden flex-1 flex flex-col bg-[#111111] text-white overflow-y-auto pb-10">
+      <!-- Admin Security Login Gate -->
+      <div id="adminLoginGate" class="p-6 flex-1 flex flex-col justify-center space-y-5">
+        <div class="text-center space-y-2">
+          <div class="w-16 h-16 rounded-2xl bg-[#FFD600] text-[#111111] mx-auto flex items-center justify-center shadow-lg">
+            <i data-lucide="shield-check" class="w-8 h-8"></i>
+          </div>
+          <h2 class="text-2xl font-extrabold">Owner Command Center</h2>
+          <p class="text-xs text-gray-400">Authorized Executive Access Only</p>
+        </div>
+
+        <div class="bg-[#1C1C1C] p-5 rounded-3xl border border-white/10 space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-gray-300 mb-1.5">Owner Mobile Number</label>
+            <input id="adminPhoneInput" type="tel" maxlength="10" placeholder="Enter registered owner phone"
+              class="w-full px-4 py-3 rounded-2xl bg-[#111111] border border-white/15 text-white text-sm font-bold focus:outline-none focus:border-[#FFD600]" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-gray-300 mb-1.5">6-Digit Master Password</label>
+            <input id="adminPassInput" type="password" maxlength="6" inputmode="numeric" placeholder="••••••"
+              class="w-full px-4 py-3 rounded-2xl bg-[#111111] border border-white/15 text-white text-sm font-bold tracking-widest focus:outline-none focus:border-[#FFD600]" />
+          </div>
+          <button onclick="verifyAdminAccess()" class="w-full py-3.5 rounded-2xl bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] font-extrabold text-sm shadow-lg transition">
+            Unlock Owner Dashboard
+          </button>
+        </div>
+      </div>
+
+      <!-- Unlocked Admin Dashboard -->
+      <div id="adminDashboardContent" class="hidden p-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-extrabold text-[#FFD600]">QuickRide Owner Admin</h2>
+            <p class="text-[11px] text-gray-400">Live Platform Revenue & Fleet Control</p>
+          </div>
+          <button onclick="exitAdminMode()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20">
+            Exit Admin
+          </button>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-[#1D1D1D] p-4 rounded-2xl border border-white/10">
+            <p class="text-[11px] text-gray-400 font-bold uppercase">Rides Completed</p>
+            <p id="adminTotalRides" class="text-2xl font-extrabold text-white mt-1">0</p>
+          </div>
+          <div class="bg-[#1D1D1D] p-4 rounded-2xl border border-[#FFD600]/40">
+            <p class="text-[11px] text-[#FFD600] font-bold uppercase">Available Commission</p>
+            <p class="text-2xl font-extrabold text-[#FFD600] mt-1">₹<span id="adminAvailableBalance">0.00</span></p>
+          </div>
+        </div>
+
+        <!-- Withdraw Money Button -->
+        <button onclick="openAdminWithdrawModal()" class="w-full py-3.5 rounded-2xl bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition">
+          <i data-lucide="landmark" class="w-4 h-4"></i>
+          <span>Withdraw Money (UPI / Bank)</span>
+        </button>
+
+        <!-- Withdrawal History -->
+        <div class="bg-[#1C1C1C] rounded-2xl p-4 border border-white/10 space-y-2.5">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-gray-400">Withdrawal History</h3>
+          <div id="adminWithdrawalHistoryList" class="space-y-2 text-xs">
+            <p class="text-gray-500 text-xs">No withdrawals initiated yet.</p>
+          </div>
+        </div>
+
+        <!-- Registered Riders Management (+₹100 / +₹200 Top-up) -->
+        <div class="bg-[#1C1C1C] rounded-2xl p-4 border border-white/10 space-y-3">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-[#FFD600]">Registered Riders & Wallet Top-Up</h3>
+          <div id="adminRidersList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- All Platform Orders -->
+        <div class="bg-[#1C1C1C] rounded-2xl p-4 border border-white/10 space-y-3">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-gray-300">All Live & Recent Orders</h3>
+          <div id="adminOrdersList" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- MODALS & POPUPS                                           -->
+    <!-- ========================================================= -->
+
+    <!-- 1. HELP / SUPPORT POPUP (AI Assistant + WhatsApp-Only + Email) -->
+    <div id="supportModal" class="hidden fixed inset-0 z-[3000] max-w-md mx-auto bg-black/75 backdrop-blur-sm flex items-end justify-center">
+      <div class="bg-white w-full rounded-t-3xl p-5 max-h-[88vh] flex flex-col space-y-4 animate-slide-up">
+        <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-9 h-9 rounded-xl bg-[#FFD600] text-[#111111] flex items-center justify-center font-extrabold">
+              <i data-lucide="bot" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-sm font-extrabold text-[#111111]" data-i18n="supportHeader">QuickRide 24/7 Support</h3>
+              <p class="text-[11px] font-bold text-emerald-600" data-i18n="whatsappOnlyTag">WhatsApp Support Only (No Phone Calls)</p>
+            </div>
+          </div>
+          <button onclick="closeModal('supportModal')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Direct Contact Channels (WhatsApp Only + Mailto) -->
+        <div class="grid grid-cols-1 gap-2">
+          <a href="https://wa.me/917055408824?text=Hi%20QuickRide%20Support,%20I%20need%20help" target="_blank"
+            class="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-between shadow transition">
+            <span class="flex items-center gap-2">
+              <i data-lucide="message-circle" class="w-4 h-4"></i>
+              <span data-i18n="chatWhatsappBtn">Chat on WhatsApp</span>
+            </span>
+            <span class="text-[10px] bg-white/20 px-2 py-0.5 rounded-full">WhatsApp Support Only (No Phone Calls)</span>
+          </a>
+
+          <a href="mailto:mrfreehot84@gmail.com"
+            class="w-full py-2.5 px-4 rounded-2xl bg-gray-100 hover:bg-gray-200 text-[#111111] font-bold text-xs flex items-center justify-between">
+            <span class="flex items-center gap-2">
+              <i data-lucide="mail" class="w-4 h-4 text-gray-600"></i>
+              <span>mrfreehot84@gmail.com</span>
+            </span>
+            <span class="text-[10px] text-gray-500 font-extrabold uppercase">Email Us</span>
+          </a>
+        </div>
+
+        <!-- 24/7 QuickRide AI Assistant Chat Box -->
+        <div class="bg-gray-50 border border-gray-200 rounded-2xl p-3 flex-1 flex flex-col min-h-[210px] max-h-[270px]">
+          <p class="text-[11px] font-extrabold uppercase text-gray-400 mb-2">24/7 QuickRide AI Assistant</p>
+          <div id="aiChatMessages" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs">
+            <!-- Initial AI greeting injected by JS -->
+          </div>
+
+          <!-- Quick Suggestion Chips -->
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar py-2">
+            <button onclick="sendAiChip('fare')" class="shrink-0 bg-[#111111] text-[#FFD600] text-[11px] font-bold px-2.5 py-1 rounded-full" data-i18n="chipFare">Fare Rates?</button>
+            <button onclick="sendAiChip('promo')" class="shrink-0 bg-[#111111] text-[#FFD600] text-[11px] font-bold px-2.5 py-1 rounded-full" data-i18n="chipPromo">Promo Code?</button>
+            <button onclick="sendAiChip('parcel')" class="shrink-0 bg-[#111111] text-[#FFD600] text-[11px] font-bold px-2.5 py-1 rounded-full" data-i18n="chipParcel">Parcel Rules?</button>
+            <button onclick="sendAiChip('wallet')" class="shrink-0 bg-[#111111] text-[#FFD600] text-[11px] font-bold px-2.5 py-1 rounded-full" data-i18n="chipWallet">Rider Wallet?</button>
+          </div>
+
+          <div class="flex gap-2 mt-1">
+            <input id="aiChatInput" type="text" placeholder="Ask QuickRide AI..." onkeypress="if(event.key==='Enter') sendAiUserMessage()"
+              class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#111111]" />
+            <button onclick="sendAiUserMessage()" class="bg-[#FFD600] text-[#111111] px-3.5 py-2 rounded-xl font-extrabold text-xs">
+              <i data-lucide="send" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. CANCELLATION REASON MODAL -->
+    <div id="cancelReasonModal" class="hidden fixed inset-0 z-[3100] max-w-md mx-auto bg-black/75 backdrop-blur-sm flex items-end justify-center">
+      <div class="bg-white w-full rounded-t-3xl p-6 space-y-4 animate-slide-up">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-extrabold text-[#111111]" data-i18n="cancelModalTitle">Why are you cancelling?</h3>
+          <button onclick="closeModal('cancelReasonModal')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="space-y-2" id="cancelReasonsList">
+          <label class="flex items-center gap-3 p-3 rounded-2xl border border-gray-200 cursor-pointer hover:bg-gray-50">
+            <input type="radio" name="cancelReason" value="Rider is too far" checked class="accent-[#111111]" />
+            <span class="text-xs font-bold text-[#111111]" data-i18n="reasonFar">Rider is too far</span>
+          </label>
+          <label class="flex items-center gap-3 p-3 rounded-2xl border border-gray-200 cursor-pointer hover:bg-gray-50">
+            <input type="radio" name="cancelReason" value="Changed my mind" class="accent-[#111111]" />
+            <span class="text-xs font-bold text-[#111111]" data-i18n="reasonMind">Changed my mind</span>
+          </label>
+          <label class="flex items-center gap-3 p-3 rounded-2xl border border-gray-200 cursor-pointer hover:bg-gray-50">
+            <input type="radio" name="cancelReason" value="Booked by mistake" class="accent-[#111111]" />
+            <span class="text-xs font-bold text-[#111111]" data-i18n="reasonMistake">Booked by mistake</span>
+          </label>
+          <label class="flex items-center gap-3 p-3 rounded-2xl border border-gray-200 cursor-pointer hover:bg-gray-50">
+            <input type="radio" name="cancelReason" value="Found another transport" class="accent-[#111111]" />
+            <span class="text-xs font-bold text-[#111111]" data-i18n="reasonOther">Found another transport</span>
+          </label>
+        </div>
+        <button onclick="confirmOrderCancellation()" class="w-full py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs shadow-lg">
+          <span data-i18n="confirmCancelBtn">Confirm Cancellation</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. SOS & SHARE RIDE MODAL -->
+    <div id="sosModal" class="hidden fixed inset-0 z-[3100] max-w-md mx-auto bg-black/75 backdrop-blur-sm flex items-center justify-center p-5">
+      <div class="bg-white w-full rounded-3xl p-6 space-y-4 animate-slide-up">
+        <div class="flex items-center gap-3 text-red-600">
+          <div class="w-11 h-11 rounded-2xl bg-red-100 flex items-center justify-center shrink-0">
+            <i data-lucide="shield-alert" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-[#111111]">Emergency Safety Center</h3>
+            <p class="text-xs text-gray-500">Share live trip details or contact emergency services</p>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <button onclick="shareLiveRideOnWhatsapp()" class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow">
+            <i data-lucide="share-2" class="w-4 h-4"></i>
+            <span>Share Live Ride Details on WhatsApp</span>
+          </button>
+
+          <a href="tel:112" class="w-full py-3.5 px-4 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow">
+            <i data-lucide="siren" class="w-4 h-4"></i>
+            <span>Call National Emergency (112)</span>
+          </a>
+        </div>
+
+        <button onclick="closeModal('sosModal')" class="w-full py-2.5 rounded-xl bg-gray-100 text-xs font-extrabold text-gray-600">
+          Close
+        </button>
+      </div>
+    </div>
+
+    <!-- 4. POST-RIDE 1-TO-5 STAR RATING MODAL -->
+    <div id="ratingModal" class="hidden fixed inset-0 z-[3200] max-w-md mx-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-5">
+      <div class="bg-white w-full rounded-3xl p-6 text-center space-y-4 animate-slide-up">
+        <div class="w-14 h-14 rounded-2xl bg-[#FFD600] text-[#111111] mx-auto flex items-center justify-center shadow">
+          <i data-lucide="award" class="w-7 h-7"></i>
+        </div>
+        <div>
+          <h3 class="text-lg font-extrabold text-[#111111]" data-i18n="rateTripTitle">Ride Completed! Rate Your Trip</h3>
+          <p class="text-xs text-gray-500 mt-0.5">How was your QuickRide experience?</p>
+        </div>
+
+        <!-- 5 Stars -->
+        <div class="flex justify-center gap-2 py-1" id="starRatingRow">
+          <button onclick="setStarRating(1)" class="star-btn text-3xl text-[#FFD600]">★</button>
+          <button onclick="setStarRating(2)" class="star-btn text-3xl text-[#FFD600]">★</button>
+          <button onclick="setStarRating(3)" class="star-btn text-3xl text-[#FFD600]">★</button>
+          <button onclick="setStarRating(4)" class="star-btn text-3xl text-[#FFD600]">★</button>
+          <button onclick="setStarRating(5)" class="star-btn text-3xl text-[#FFD600]">★</button>
+        </div>
+
+        <!-- Quick Feedback Tags -->
+        <div class="flex flex-wrap justify-center gap-2">
+          <button onclick="toggleFeedbackTag(this)" class="fb-tag px-3 py-1.5 rounded-full text-xs font-bold border border-gray-300 bg-gray-50">Safe Driving</button>
+          <button onclick="toggleFeedbackTag(this)" class="fb-tag px-3 py-1.5 rounded-full text-xs font-bold border border-gray-300 bg-gray-50">On-Time Pickup</button>
+          <button onclick="toggleFeedbackTag(this)" class="fb-tag px-3 py-1.5 rounded-full text-xs font-bold border border-gray-300 bg-gray-50">Polite Rider</button>
+          <button onclick="toggleFeedbackTag(this)" class="fb-tag px-3 py-1.5 rounded-full text-xs font-bold border border-gray-300 bg-gray-50">Clean Helmet</button>
+        </div>
+
+        <button onclick="submitTripRating()" class="w-full py-3.5 rounded-2xl bg-[#111111] text-[#FFD600] font-extrabold text-xs shadow-lg">
+          Submit Rating
+        </button>
+      </div>
+    </div>
+
+    <!-- 5. RIDER WALLET UPI RECHARGE MODAL -->
+    <div id="walletRechargeModal" class="hidden fixed inset-0 z-[3200] max-w-md mx-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-5">
+      <div class="bg-white w-full rounded-3xl p-6 space-y-4 animate-slide-up">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-extrabold text-[#111111]">Recharge Rider Wallet</h3>
+          <button onclick="closeModal('walletRechargeModal')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="bg-[#111111] text-white p-4 rounded-2xl space-y-2 text-center">
+          <p class="text-[11px] uppercase tracking-wider text-gray-400 font-bold">Official QuickRide UPI ID / Number</p>
+          <p class="text-2xl font-extrabold text-[#FFD600] tracking-wider">7055408824</p>
+          <button onclick="copyUpiNumber()" class="text-xs font-bold bg-white/10 hover:bg-white/20 px-3 py-1 rounded-full inline-flex items-center gap-1">
+            <i data-lucide="copy" class="w-3 h-3"></i> Copy UPI Number
+          </button>
+        </div>
+
+        <p class="text-xs text-gray-600 leading-relaxed font-medium">
+          1. Pay any top-up amount (₹100, ₹200, ₹500) on UPI ID/Number <strong class="text-[#111111]">7055408824</strong>.<br/>
+          2. Send the payment screenshot on WhatsApp <strong class="text-[#111111]">+917055408824</strong> to add balance immediately.
+        </p>
+
+        <a href="https://wa.me/917055408824?text=Hi%20QuickRide,%20I%20have%20paid%20for%20Rider%20Wallet%20Recharge.%20Here%20is%20my%20payment%20screenshot:" target="_blank"
+          class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow">
+          <i data-lucide="message-circle" class="w-4 h-4"></i>
+          <span>Send Screenshot on WhatsApp (+917055408824)</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- 6. ADMIN WITHDRAW MONEY MODAL (UPI Transfer & Bank Transfer) -->
+    <div id="adminWithdrawModal" class="hidden fixed inset-0 z-[3300] max-w-md mx-auto bg-black/85 backdrop-blur-sm flex items-end justify-center">
+      <div class="bg-[#1C1C1C] text-white w-full rounded-t-3xl p-6 border-t border-white/15 space-y-4 animate-slide-up">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-extrabold text-[#FFD600]">Instant Owner Payout</h3>
+            <p class="text-xs text-gray-400">Available: ₹<span id="modalAdminAvailBal">0.00</span></p>
+          </div>
+          <button onclick="closeModal('adminWithdrawModal')" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Payout Method Tabs -->
+        <div class="grid grid-cols-2 gap-2 bg-[#111111] p-1 rounded-2xl">
+          <button id="payoutTabUpi" onclick="setPayoutMethod('upi')" class="py-2 rounded-xl text-xs font-extrabold bg-[#FFD600] text-[#111111]">
+            UPI Transfer
+          </button>
+          <button id="payoutTabBank" onclick="setPayoutMethod('bank')" class="py-2 rounded-xl text-xs font-extrabold text-gray-400">
+            Bank Transfer
+          </button>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-gray-300 mb-1">Withdrawal Amount (₹)</label>
+          <input id="withdrawAmountInput" type="number" min="1" placeholder="Enter amount in ₹"
+            class="w-full px-4 py-3 rounded-2xl bg-[#111111] border border-white/15 text-white text-sm font-extrabold focus:outline-none focus:border-[#FFD600]" />
+        </div>
+
+        <!-- UPI Fields -->
+        <div id="withdrawUpiFields" class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-gray-300 mb-1">Select App</label>
+            <select id="withdrawUpiApp" class="w-full px-3 py-2.5 rounded-xl bg-[#111111] border border-white/15 text-xs font-bold">
+              <option value="PhonePe">PhonePe</option>
+              <option value="Google Pay">Google Pay</option>
+              <option value="Paytm">Paytm</option>
+              <option value="FamPay">FamPay</option>
+              <option value="Custom UPI ID">Direct UPI ID</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-gray-300 mb-1">UPI ID / Mobile Number</label>
+            <input id="withdrawUpiIdInput" type="text" placeholder="e.g. 7055408824@ybl"
+              class="w-full px-4 py-2.5 rounded-xl bg-[#111111] border border-white/15 text-xs font-bold focus:outline-none focus:border-[#FFD600]" />
+          </div>
+        </div>
+
+        <!-- Bank Fields -->
+        <div id="withdrawBankFields" class="hidden space-y-2.5">
+          <input id="withdrawBankHolder" type="text" placeholder="Account Holder Name"
+            class="w-full px-4 py-2.5 rounded-xl bg-[#111111] border border-white/15 text-xs font-bold focus:outline-none focus:border-[#FFD600]" />
+          <input id="withdrawBankAcc" type="text" placeholder="Bank Account Number"
+            class="w-full px-4 py-2.5 rounded-xl bg-[#111111] border border-white/15 text-xs font-bold focus:outline-none focus:border-[#FFD600]" />
+          <input id="withdrawBankIfsc" type="text" placeholder="IFSC Code (e.g. SBIN0001234)"
+            class="w-full px-4 py-2.5 rounded-xl bg-[#111111] border border-white/15 text-xs font-bold uppercase focus:outline-none focus:border-[#FFD600]" />
+        </div>
+
+        <button onclick="processAdminWithdrawal()" class="w-full py-3.5 rounded-2xl bg-[#FFD600] hover:bg-[#E6C200] text-[#111111] font-extrabold text-sm shadow-lg">
+          Confirm Instant Withdrawal
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- JAVASCRIPT APPLICATION LOGIC                              -->
+  <!-- ========================================================= -->
+  <script>
+    // -----------------------------------------------------------
+    // 1. SUPABASE CONFIGURATION & STATE
+    // -----------------------------------------------------------
+    const SUPABASE_URL = 'https://hnvbgtjcwuyszfjhlvxe.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_HjkYjBB08rd6ly5vKIyr6g_smZ9-ZF5';
+    let supabaseClient = null;
+    try {
+      if (window.supabase) {
+        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      }
+    } catch (err) {
+      console.warn('Supabase init fallback:', err);
+    }
+
+    const appState = {
+      lang: 'en',
+      loginRole: 'customer', // 'customer' | 'rider'
+      generatedOtp: null,
+      currentUser: null, // { id, name, phone, role, bike_number, wallet_balance, is_online }
+      serviceType: 'bike', // 'bike' | 'parcel'
+      distanceKm: 3.5,
+      promoApplied: false,
+      activeOrder: null,
+      allOrders: [],
+      allRiders: [],
+      platformEarnings: parseFloat(localStorage.getItem('qr_platform_earnings') || '125'),
+      withdrawalHistory: JSON.parse(localStorage.getItem('qr_withdrawals') || '[]'),
+      selectedStarRating: 5,
+      payoutMethod: 'upi',
+      pollingTimer: null,
+      deferredPrompt: null
+    };
+
+    // -----------------------------------------------------------
+    // 2. PWA DYNAMIC MANIFEST & SERVICE WORKER SETUP
+    // -----------------------------------------------------------
+    function setupPwaAssets() {
+      const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none"><rect width="160" height="160" rx="36" fill="#FFFFFF"/><circle cx="74" cy="78" r="56" stroke="#0A58ED" stroke-opacity="0.15" stroke-width="2" stroke-dasharray="4 4"/><path d="M76 28C48.4 28 26 50.4 26 78C26 105.6 48.4 128 76 128C82.4 128 88.5 126.8 94.1 124.6L87.8 114.5C84.1 115.8 80.1 116.5 76 116.5C54.7 116.5 37.5 99.3 37.5 78C37.5 56.7 54.7 39.5 76 39.5C95.4 39.5 111.5 53.8 114.1 72.5L125.6 69.8C121.7 46 101 28 76 28Z" fill="#0A58ED"/><path d="M125.8 82.5L114.2 84.8C113.1 91.4 110.2 97.4 106 102.3L114.5 110.2C120.7 102.6 124.8 93 125.8 82.5Z" fill="#0A58ED"/><path d="M76 42.5C56.4 42.5 40.5 58.4 40.5 78C40.5 97.6 56.4 113.5 76 113.5C80.5 113.5 84.8 112.7 88.8 111.1C85.5 111.8 82.1 112.1 78.6 112.1C61.2 112.1 47 98 47 80.5C47 63 61.2 48.9 78.6 48.9C92.5 48.9 104.3 57.9 108.6 70.4L113.8 68.9C109.7 53.6 94.3 42.5 76 42.5Z" fill="#FF6B00"/><path d="M51 87.5C68 91.5 84 104.5 95.5 127.5H106.5C94.5 103.5 76.5 90.5 51 87.5Z" fill="#0A58ED"/><path d="M53.5 84.5C78.5 87.5 98.5 101.5 112.5 127.5H124.5C109.5 100.5 86.5 86.5 53.5 84.5Z" fill="#FF6B00"/><path d="M77.5 87.5C88.5 75.5 103.5 68.5 120.5 67.2L117.8 55.5L146 72.5L124.2 95.5L121.8 83.2C106.8 83.5 93.2 87.5 82.5 93.2L77.5 87.5Z" fill="#FF6B00"/></svg>`;
+      const iconDataUrl = 'data:image/svg+xml;base64,' + btoa(logoSvg);
+
+      const manifest = {
+        name: 'QuickRide — Fast Bike Taxi & Local Parcel Delivery',
+        short_name: 'QuickRide',
+        description: 'Fast Bike Taxi & Local Parcel Delivery App',
+        start_url: window.location.href,
+        display: 'standalone',
+        background_color: '#111111',
+        theme_color: '#FFD600',
+        icons: [
+          { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml' },
+          { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml' }
+        ]
+      };
+      const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+      const manifestLink = document.createElement('link');
+      manifestLink.rel = 'manifest';
+      manifestLink.href = URL.createObjectURL(manifestBlob);
+      document.head.appendChild(manifestLink);
+
+      // Register lightweight blob Service Worker if supported
+      if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+        const swCode = `self.addEventListener('fetch', e => {});`;
+        const swBlob = new Blob([swCode], { type: 'application/javascript' });
+        navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+      }
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        appState.deferredPrompt = e;
+        document.getElementById('installPwaBtn').classList.remove('hidden');
+      });
+    }
+
+    async function triggerPwaInstall() {
+      if (!appState.deferredPrompt) {
+        showToast('Install QuickRide', 'Tap browser menu and select "Add to Home Screen".');
+        return;
+      }
+      appState.deferredPrompt.prompt();
+      await appState.deferredPrompt.userChoice;
+      appState.deferredPrompt = null;
+      document.getElementById('installPwaBtn').classList.add('hidden');
+    }
+
+    // -----------------------------------------------------------
+    // 3. MULTI-LANGUAGE INSTANT TRANSLATOR (8 CLEAN LANGUAGES)
+    // -----------------------------------------------------------
+    const TRANSLATIONS = {
+      en: {
+        tagline: 'Fast Bike Taxi & Local Parcel Delivery',
+        taglineShort: 'Bike Taxi & Parcel',
+        installApp: 'Install',
+        helpBtn: 'Help',
+        customerMode: 'Customer Mode',
+        riderMode: 'Rider Mode',
+        welcomeCustomer: 'Book Instant Rides & Parcels',
+        welcomeRider: 'Drive & Earn Daily with QuickRide',
+        loginTitle: 'Verify Mobile Number',
+        loginSubtitle: 'Enter your details to receive a 4-digit verification code',
+        fullNameLabel: 'Full Name',
+        mobileLabel: '10-Digit Mobile Number',
+        bikeNumberLabel: 'Bike Registration Number',
+        riderBonusNote: 'New Riders get ₹50 Free Welcome Wallet Credit instantly!',
+        sendOtpBtn: 'Send OTP',
+        changeNumber: 'Change Number',
+        enterOtpTitle: 'Enter 4-Digit OTP',
+        otpSentTo: 'Verification code sent to',
+        yourOtpBannerLabel: 'Your Verification OTP is:',
+        autoFillOtpBtn: 'Tap to Auto-Fill OTP',
+        didntReceiveOtp: "Didn't receive code?",
+        resendOtp: 'Resend OTP',
+        verifyContinueBtn: 'Verify & Continue',
+        bikeTaxi: 'Bike Taxi',
+        beatTraffic: 'Beat Traffic',
+        localParcel: 'Local Parcel',
+        instantDoorstep: 'Doorstep Drop',
+        parcelDetailsTitle: 'Receiver & Package Details',
+        applyBtn: 'Apply',
+        distanceLabel: 'Distance',
+        totalFare: 'Total Fare',
+        payMode: 'Pay to Rider',
+        confirmBookingBtn: 'Confirm Booking',
+        searchingRider: 'Searching for nearby Rider...',
+        connectingPartner: 'Connecting you with the closest verified QuickRide captain',
+        cancelBookingBtn: 'Cancel Request',
+        rideStartOtpLabel: 'Share Start OTP with Rider',
+        otpSecurityNote: 'Required to begin your trip safely',
+        sosShareBtn: 'Safety / SOS',
+        cancelRideBtn: 'Cancel Ride',
+        navHome: 'Home',
+        navTravel: 'Travel',
+        navParcel: 'Parcel',
+        navProfile: 'Profile',
+        travelHistoryTitle: 'Bike Taxi & Ride History',
+        travelHistorySub: 'Your completed and ongoing trips',
+        parcelTabTitle: 'Local Parcel Deliveries',
+        parcelTabSub: 'Track instant doorstep package deliveries',
+        savedAddresses: 'Saved Addresses',
+        appLanguage: 'App Language',
+        supportCenter: '24/7 Support & AI Assistant',
+        logoutBtn: 'Logout',
+        riderWalletTitle: 'Prepaid Commission Wallet',
+        rechargeWalletBtn: 'Recharge Wallet via UPI',
+        youAreOffline: 'You are Offline',
+        youAreOnline: 'You are Online',
+        minWalletRule: 'Minimum ₹10 wallet balance required to go Online',
+        enterCustOtpLabel: "Enter Customer's 4-Digit Start OTP",
+        startRideBtn: 'Start Ride',
+        completeRideBtn: 'Complete Ride & Collect Fare',
+        liveRequestsTitle: 'Live Ride & Parcel Requests',
+        supportHeader: 'QuickRide 24/7 Support',
+        whatsappOnlyTag: 'WhatsApp Support Only (No Phone Calls)',
+        chatWhatsappBtn: 'Chat on WhatsApp',
+        chipFare: 'Fare Rates?',
+        chipPromo: 'Promo Code?',
+        chipParcel: 'Parcel Rules?',
+        chipWallet: 'Rider Wallet?',
+        cancelModalTitle: 'Why are you cancelling?',
+        reasonFar: 'Rider is too far',
+        reasonMind: 'Changed my mind',
+        reasonMistake: 'Booked by mistake',
+        reasonOther: 'Found another transport',
+        confirmCancelBtn: 'Confirm Cancellation',
+        rateTripTitle: 'Ride Completed! Rate Your Trip',
+        aiGreeting: 'Hello! I am your 24/7 QuickRide Assistant. How can I help you with Bike Taxis, Local Parcels, or Rider Wallet today?',
+        aiFareReply: 'QuickRide fares are super transparent: ₹15 base fare for the first 2 km + ₹6 per extra km. Apply code QUICK10 for ₹10 instant off!',
+        aiPromoReply: 'Enter promo code QUICK10 on the booking screen to get an instant ₹10 discount on your ride or parcel!',
+        aiParcelReply: 'Local Parcels support documents, food boxes, and small packages up to 5 kg. Simply enter the receiver name and mobile number.',
+        aiWalletReply: 'New riders receive ₹50 free welcome balance. Keep above ₹10 to stay Online. Recharge anytime via UPI 7055408824 and share screenshot on WhatsApp.'
+      },
+      hi: {
+        tagline: 'तेज़ बाइक टैक्सी और लोकल पार्सल डिलीवरी',
+        taglineShort: 'बाइक टैक्सी और पार्सल',
+        installApp: 'इंस्टॉल',
+        helpBtn: 'सहायता',
+        customerMode: 'ग्राहक मोड',
+        riderMode: 'राइडर मोड',
+        welcomeCustomer: 'तुरंत राइड और पार्सल बुक करें',
+        welcomeRider: 'QuickRide के साथ रोज़ कमाएं',
+        loginTitle: 'मोबाइल नंबर सत्यापित करें',
+        loginSubtitle: '4-अंकों का सत्यापन कोड प्राप्त करने के लिए विवरण दर्ज करें',
+        fullNameLabel: 'पूरा नाम',
+        mobileLabel: '10-अंकों का मोबाइल नंबर',
+        bikeNumberLabel: 'बाइक रजिस्ट्रेशन नंबर',
+        riderBonusNote: 'नए राइडर्स को तुरंत ₹50 मुफ्त वेलकम वॉलेट क्रेडिट मिलता है!',
+        sendOtpBtn: 'OTP भेजें',
+        changeNumber: 'नंबर बदलें',
+        enterOtpTitle: '4-अंकों का OTP दर्ज करें',
+        otpSentTo: 'सत्यापन कोड भेजा गया है',
+        didntReceiveOtp: 'कोड नहीं मिला?',
+        resendOtp: 'OTP पुनः भेजें',
+        verifyContinueBtn: 'सत्यापित करें और आगे बढ़ें',
+        bikeTaxi: 'बाइक टैक्सी',
+        beatTraffic: 'ट्रैफिक से बचें',
+        localParcel: 'लोकल पार्सल',
+        instantDoorstep: 'तुरंत डिलीवरी',
+        parcelDetailsTitle: 'प्राप्तकर्ता और पैकेज विवरण',
+        applyBtn: 'लागू करें',
+        distanceLabel: 'दूरी',
+        totalFare: 'कुल किराया',
+        payMode: 'राइडर को भुगतान',
+        confirmBookingBtn: 'बुकिंग की पुष्टि करें',
+        searchingRider: 'नज़दीकी राइडर खोजा जा रहा है...',
+        connectingPartner: 'आपको निकटतम सत्यापित QuickRide कैप्टन से जोड़ा जा रहा है',
+        cancelBookingBtn: 'अनुरोध रद्द करें',
+        rideStartOtpLabel: 'राइडर को स्टार्ट OTP बताएं',
+        otpSecurityNote: 'सुरक्षित यात्रा शुरू करने के लिए आवश्यक',
+        sosShareBtn: 'सुरक्षा / SOS',
+        cancelRideBtn: 'राइड रद्द करें',
+        navHome: 'होम',
+        navTravel: 'यात्रा',
+        navParcel: 'पार्सल',
+        navProfile: 'प्रोफ़ाइल',
+        travelHistoryTitle: 'बाइक टैक्सी और यात्रा इतिहास',
+        travelHistorySub: 'आपकी पूरी और चल रही यात्राएं',
+        parcelTabTitle: 'लोकल पार्सल डिलीवरी',
+        parcelTabSub: 'तुरंत पैकेज डिलीवरी ट्रैक करें',
+        savedAddresses: 'सहेजे गए पते',
+        appLanguage: 'ऐप की भाषा',
+        supportCenter: '24/7 सहायता और AI सहायक',
+        logoutBtn: 'लॉग आउट',
+        riderWalletTitle: 'प्रीपेड कमीशन वॉलेट',
+        rechargeWalletBtn: 'UPI से वॉलेट रिचार्ज करें',
+        youAreOffline: 'आप ऑफ़लाइन हैं',
+        youAreOnline: 'आप ऑनलाइन हैं',
+        minWalletRule: 'ऑनलाइन होने के लिए न्यूनतम ₹10 वॉलेट बैलेंस आवश्यक है',
+        enterCustOtpLabel: 'ग्राहक का 4-अंकों का स्टार्ट OTP दर्ज करें',
+        startRideBtn: 'राइड शुरू करें',
+        completeRideBtn: 'राइड पूरी करें और किराया लें',
+        liveRequestsTitle: 'लाइव राइड और पार्सल अनुरोध',
+        supportHeader: 'QuickRide 24/7 सहायता',
+        whatsappOnlyTag: 'केवल WhatsApp सहायता (कोई फ़ोन कॉल नहीं)',
+        chatWhatsappBtn: 'WhatsApp पर चैट करें',
+        chipFare: 'किराया दरें?',
+        chipPromo: 'प्रोमो कोड?',
+        chipParcel: 'पार्सल नियम?',
+        chipWallet: 'राइडर वॉलेट?',
+        cancelModalTitle: 'आप क्यों रद्द कर रहे हैं?',
+        reasonFar: 'राइडर बहुत दूर है',
+        reasonMind: 'मेरा मन बदल गया',
+        reasonMistake: 'गलती से बुक हो गया',
+        reasonOther: 'दूसरा साधन मिल गया',
+        confirmCancelBtn: 'रद्दीकरण की पुष्टि करें',
+        rateTripTitle: 'यात्रा पूरी हुई! अपनी राइड को रेट करें',
+        aiGreeting: 'नमस्ते! मैं आपका 24/7 QuickRide सहायक हूँ। मैं बाइक टैक्सी, लोकल पार्सल या राइडर वॉलेट में आपकी क्या मदद कर सकता हूँ?',
+        aiFareReply: 'QuickRide किराया पारदर्शी है: पहले 2 किमी के लिए ₹15 आधार किराया + ₹6 प्रति अतिरिक्त किमी। ₹10 की तुरंत छूट के लिए कोड QUICK10 लागू करें!',
+        aiPromoReply: 'अपनी राइड या पार्सल पर तुरंत ₹10 की छूट पाने के लिए बुकिंग स्क्रीन पर प्रोमो कोड QUICK10 दर्ज करें!',
+        aiParcelReply: 'लोकल पार्सल 5 किग्रा तक के दस्तावेज़, टिफिन और छोटे पैकेज का समर्थन करता है। बस प्राप्तकर्ता का नाम और मोबाइल नंबर दर्ज करें।',
+        aiWalletReply: 'नए राइडर्स को ₹50 मुफ्त वेलकम बैलेंस मिलता है। ऑनलाइन रहने के लिए ₹10 से अधिक बैलेंस रखें। UPI 7055408824 से रिचार्ज करें।'
+      },
+      ur: {
+        tagline: 'تیز بائیک ٹیکسی اور لوکل پارسل ڈیلیوری',
+        taglineShort: 'بائیک ٹیکسی اور پارسل',
+        installApp: 'انسٹال',
+        helpBtn: 'مدد',
+        customerMode: 'کسٹمر موڈ',
+        riderMode: 'رائیڈر موڈ',
+        welcomeCustomer: 'فوری رائیڈ اور پارسل بک کریں',
+        welcomeRider: 'QuickRide کے ساتھ روزانہ کمائیں',
+        loginTitle: 'موبائل نمبر کی تصدیق کریں',
+        loginSubtitle: '4 ہندسوں کا تصدیقی کوڈ حاصل کرنے کے لیے تفصیلات درج کریں',
+        fullNameLabel: 'پورا نام',
+        mobileLabel: '10 ہندسوں کا موبائل نمبر',
+        bikeNumberLabel: 'بائیک رجسٹریشن نمبر',
+        riderBonusNote: 'نئے رائیڈرز کو فوری طور پر ₹50 مفت ویلکم والٹ کریڈٹ ملتا ہے!',
+        sendOtpBtn: 'OTP بھیجیں',
+        changeNumber: 'نمبر تبدیل کریں',
+        enterOtpTitle: '4 ہندسوں کا OTP درج کریں',
+        otpSentTo: 'تصدیقی کوڈ بھیجا گیا ہے',
+        didntReceiveOtp: 'کوڈ موصول نہیں ہوا؟',
+        resendOtp: 'دوبارہ OTP بھیجیں',
+        verifyContinueBtn: 'تصدیق کریں اور جاری رکھیں',
+        bikeTaxi: 'بائیک ٹیکسی',
+        beatTraffic: 'ٹریفک سے بچیں',
+        localParcel: 'لوکل پارسل',
+        instantDoorstep: 'فوری ڈیلیوری',
+        parcelDetailsTitle: 'وصول کنندہ اور پیکج کی تفصیلات',
+        applyBtn: 'لاگو کریں',
+        distanceLabel: 'فاصلہ',
+        totalFare: 'کل کرایہ',
+        payMode: 'رائیڈر کو ادائیگی',
+        confirmBookingBtn: 'بکنگ کی تصدیق کریں',
+        searchingRider: 'قریبی رائیڈر تلاش کیا جا رہا ہے...',
+        connectingPartner: 'آپ کو قریب ترین تصدیق شدہ QuickRide کیپٹن سے جوڑا جا رہا ہے',
+        cancelBookingBtn: 'درخواست منسوخ کریں',
+        rideStartOtpLabel: 'رائیڈر کو اسٹارٹ OTP بتائیں',
+        otpSecurityNote: 'محفوظ سفر شروع کرنے کے لیے ضروری ہے',
+        sosShareBtn: 'سیفٹی / SOS',
+        cancelRideBtn: 'رائیڈ منسوخ کریں',
+        navHome: 'ہوم',
+        navTravel: 'سفر',
+        navParcel: 'پارسل',
+        navProfile: 'پروفائل',
+        travelHistoryTitle: 'بائیک ٹیکسی اور سفر کی تاریخ',
+        travelHistorySub: 'آپ کے مکمل اور جاری اسفار',
+        parcelTabTitle: 'لوکل پارسل ڈیلیوری',
+        parcelTabSub: 'فوری پیکج ڈیلیوری ٹریک کریں',
+        savedAddresses: 'محفوظ شدہ پتے',
+        appLanguage: 'ایپ کی زبان',
+        supportCenter: '24/7 سپورٹ اور AI اسسٹنٹ',
+        logoutBtn: 'لاگ آؤٹ',
+        riderWalletTitle: 'پری پیڈ کمیشن والٹ',
+        rechargeWalletBtn: 'UPI سے والٹ ریچارج کریں',
+        youAreOffline: 'آپ آف لائن ہیں',
+        youAreOnline: 'آپ آن لائن ہیں',
+        minWalletRule: 'آن لائن ہونے کے لیے کم از کم ₹10 والٹ بیلنس ضروری ہے',
+        enterCustOtpLabel: 'کسٹمر کا 4 ہندسوں کا اسٹارٹ OTP درج کریں',
+        startRideBtn: 'رائیڈ شروع کریں',
+        completeRideBtn: 'رائیڈ مکمل کریں اور کرایہ وصول کریں',
+        liveRequestsTitle: 'لائیو رائیڈ اور پارسل درخواستیں',
+        supportHeader: 'QuickRide 24/7 سپورٹ',
+        whatsappOnlyTag: 'صرف واٹس ایپ سپورٹ (فون کالز نہیں)',
+        chatWhatsappBtn: 'واٹس ایپ پر چیٹ کریں',
+        chipFare: 'کرایہ کے نرخ؟',
+        chipPromo: 'پرومو کوڈ؟',
+        chipParcel: 'پارسل اصول؟',
+        chipWallet: 'رائیڈر والٹ؟',
+        cancelModalTitle: 'آپ کیوں منسوخ کر رہے ہیں؟',
+        reasonFar: 'رائیڈر بہت دور ہے',
+        reasonMind: 'میرا ارادہ بدل گیا',
+        reasonMistake: 'غلطی سے بک ہو گیا',
+        reasonOther: 'دوسری سواری مل گئی',
+        confirmCancelBtn: 'منسوخی کی تصدیق کریں',
+        rateTripTitle: 'سفر مکمل ہو گیا! اپنی رائیڈ کی درجہ بندی کریں',
+        aiGreeting: 'السلام علیکم! میں آپ کا 24/7 QuickRide اسسٹنٹ ہوں۔ میں بائیک ٹیکسی، لوکل پارسل یا رائیڈر والٹ میں آپ کی کیا مدد کر سکتا ہوں؟',
+        aiFareReply: 'QuickRide کرایہ بالکل واضح ہے: پہلے 2 کلومیٹر کے لیے ₹15 بنیادی کرایہ + ₹6 فی اضافی کلومیٹر۔ ₹10 فوری رعایت کے لیے کوڈ QUICK10 استعمال کریں!',
+        aiPromoReply: 'فوری ₹10 رعایت حاصل کرنے کے لیے بکنگ اسکرین پر پرومو کوڈ QUICK10 درج کریں!',
+        aiParcelReply: 'لوکل پارسل 5 کلوگرام تک دستاویزات، کھانے کے ڈبے اور چھوٹے پیکجز کی سہولت دیتا ہے۔',
+        aiWalletReply: 'نئے رائیڈرز کو ₹50 مفت بیلنس ملتا ہے۔ آن لائن رہنے کے لیے ₹10 سے زیادہ بیلنس رکھیں۔ UPI 7055408824 پر ریچارج کریں۔'
+      },
+      pa: {
+        tagline: 'ਤੇਜ਼ ਬਾਈਕ ਟੈਕਸੀ ਅਤੇ ਲੋਕਲ ਪਾਰਸਲ ਡਿਲੀਵਰੀ',
+        taglineShort: 'ਬਾਈਕ ਟੈਕਸੀ ਅਤੇ ਪਾਰਸਲ',
+        installApp: 'ਇੰਸਟਾਲ',
+        helpBtn: 'ਮਦਦ',
+        customerMode: 'ਗਾਹਕ ਮੋਡ',
+        riderMode: 'ਰਾਈਡਰ ਮੋਡ',
+        welcomeCustomer: 'ਤੁਰੰਤ ਰਾਈਡ ਅਤੇ ਪਾਰਸਲ ਬੁੱਕ ਕਰੋ',
+        welcomeRider: 'QuickRide ਨਾਲ ਰੋਜ਼ਾਨਾ ਕਮਾਓ',
+        loginTitle: 'ਮੋਬਾਈਲ ਨੰਬਰ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ',
+        loginSubtitle: '4-ਅੰਕਾਂ ਦਾ ਕੋਡ ਪ੍ਰਾਪਤ ਕਰਨ ਲਈ ਵੇਰਵੇ ਦਰਜ ਕਰੋ',
+        fullNameLabel: 'ਪੂਰਾ ਨਾਮ',
+        mobileLabel: '10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਨੰਬਰ',
+        bikeNumberLabel: 'ਬਾਈਕ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਨੰਬਰ',
+        riderBonusNote: 'ਨਵੇਂ ਰਾਈਡਰਾਂ ਨੂੰ ਤੁਰੰਤ ₹50 ਮੁਫ਼ਤ ਵੈਲਕਮ ਵਾਲਿਟ ਕ੍ਰੈਡਿਟ ਮਿਲਦਾ ਹੈ!',
+        sendOtpBtn: 'OTP ਭੇਜੋ',
+        changeNumber: 'ਨੰਬਰ ਬਦਲੋ',
+        enterOtpTitle: '4-ਅੰਕਾਂ ਦਾ OTP ਦਰਜ ਕਰੋ',
+        otpSentTo: 'ਪੁਸ਼ਟੀਕਰਨ ਕੋਡ ਭੇਜਿਆ ਗਿਆ ਹੈ',
+        didntReceiveOtp: 'ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ?',
+        resendOtp: 'ਦੁਬਾਰਾ OTP ਭੇਜੋ',
+        verifyContinueBtn: 'ਪੁਸ਼ਟੀ ਕਰੋ ਅਤੇ ਅੱਗੇ ਵਧੋ',
+        bikeTaxi: 'ਬਾਈਕ ਟੈਕਸੀ',
+        beatTraffic: 'ਟ੍ਰੈਫਿਕ ਤੋਂ ਬਚੋ',
+        localParcel: 'ਲੋਕਲ ਪਾਰਸਲ',
+        instantDoorstep: 'ਤੁਰੰਤ ਡਿਲੀਵਰੀ',
+        parcelDetailsTitle: 'ਪ੍ਰਾਪਤਕਰਤਾ ਅਤੇ ਪੈਕੇਜ ਵੇਰਵੇ',
+        applyBtn: 'ਲਾਗੂ ਕਰੋ',
+        distanceLabel: 'ਦੂਰੀ',
+        totalFare: 'ਕੁੱਲ ਕਿਰਾਇਆ',
+        payMode: 'ਰਾਈਡਰ ਨੂੰ ਭੁਗਤਾਨ',
+        confirmBookingBtn: 'ਬੁਕਿੰਗ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ',
+        searchingRider: 'ਨੇੜਲੇ ਰਾਈਡਰ ਦੀ ਭਾਲ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ...',
+        connectingPartner: 'ਤੁਹਾਨੂੰ ਨੇੜਲੇ ਪ੍ਰਮਾਣਿਤ QuickRide ਕੈਪਟਨ ਨਾਲ ਜੋੜਿਆ ਜਾ ਰਿਹਾ ਹੈ',
+        cancelBookingBtn: 'ਬੇਨਤੀ ਰੱਦ ਕਰੋ',
+        rideStartOtpLabel: 'ਰਾਈਡਰ ਨੂੰ ਸਟਾਰਟ OTP ਦੱਸੋ',
+        otpSecurityNote: 'ਸੁਰੱਖਿਅਤ ਯਾਤਰਾ ਸ਼ੁਰੂ ਕਰਨ ਲਈ ਜ਼ਰੂਰੀ',
+        sosShareBtn: 'ਸੁਰੱਖਿਆ / SOS',
+        cancelRideBtn: 'ਰਾਈਡ ਰੱਦ ਕਰੋ',
+        navHome: 'ਹੋਮ',
+        navTravel: 'ਯਾਤਰਾ',
+        navParcel: 'ਪਾਰਸਲ',
+        navProfile: 'ਪ੍ਰੋਫਾਈਲ',
+        travelHistoryTitle: 'ਬਾਈਕ ਟੈਕਸੀ ਅਤੇ ਯਾਤਰਾ ਇਤਿਹਾਸ',
+        travelHistorySub: 'ਤੁਹਾਡੀਆਂ ਪੂਰੀਆਂ ਅਤੇ ਚੱਲ ਰਹੀਆਂ ਯਾਤਰਾਵਾਂ',
+        parcelTabTitle: 'ਲੋਕਲ ਪਾਰਸਲ ਡਿਲੀਵਰੀ',
+        parcelTabSub: 'ਤੁਰੰਤ ਪੈਕੇਜ ਡਿਲੀਵਰੀ ਟ੍ਰੈਕ ਕਰੋ',
+        savedAddresses: 'ਸੁਰੱਖਿਅਤ ਪਤੇ',
+        appLanguage: 'ਐਪ ਦੀ ਭਾਸ਼ਾ',
+        supportCenter: '24/7 ਸਹਾਇਤਾ ਅਤੇ AI ਸਹਾਇਕ',
+        logoutBtn: 'ਲੌਗ ਆਊਟ',
+        riderWalletTitle: 'ਪ੍ਰੀਪੇਡ ਕਮਿਸ਼ਨ ਵਾਲਿਟ',
+        rechargeWalletBtn: 'UPI ਰਾਹੀਂ ਵਾਲਿਟ ਰੀਚਾਰਜ ਕਰੋ',
+        youAreOffline: 'ਤੁਸੀਂ ਆਫ਼ਲਾਈਨ ਹੋ',
+        youAreOnline: 'ਤੁਸੀਂ ਆਨਲਾਈਨ ਹੋ',
+        minWalletRule: 'ਆਨਲਾਈਨ ਹੋਣ ਲਈ ਘੱਟੋ-ਘੱਟ ₹10 ਵਾਲਿਟ ਬੈਲੇਂਸ ਜ਼ਰੂਰੀ ਹੈ',
+        enterCustOtpLabel: 'ਗਾਹਕ ਦਾ 4-ਅੰਕਾਂ ਦਾ ਸਟਾਰਟ OTP ਦਰਜ ਕਰੋ',
+        startRideBtn: 'ਰਾਈਡ ਸ਼ੁਰੂ ਕਰੋ',
+        completeRideBtn: 'ਰਾਈਡ ਪੂਰੀ ਕਰੋ ਅਤੇ ਕਿਰਾਇਆ ਲਓ',
+        liveRequestsTitle: 'ਲਾਈਵ ਰਾਈਡ ਅਤੇ ਪਾਰਸਲ ਬੇਨਤੀਆਂ',
+        supportHeader: 'QuickRide 24/7 ਸਹਾਇਤਾ',
+        whatsappOnlyTag: 'ਸਿਰਫ਼ WhatsApp ਸਹਾਇਤਾ (ਕੋਈ ਫ਼ੋਨ ਕਾਲ ਨਹੀਂ)',
+        chatWhatsappBtn: 'WhatsApp ਤੇ ਗੱਲ ਕਰੋ',
+        chipFare: 'ਕਿਰਾਇਆ ਦਰਾਂ?',
+        chipPromo: 'ਪ੍ਰੋਮੋ ਕੋਡ?',
+        chipParcel: 'ਪਾਰਸਲ ਨਿਯਮ?',
+        chipWallet: 'ਰਾਈਡਰ ਵਾਲਿਟ?',
+        cancelModalTitle: 'ਤੁਸੀਂ ਕਿਉਂ ਰੱਦ ਕਰ ਰਹੇ ਹੋ?',
+        reasonFar: 'ਰਾਈਡਰ ਬਹੁਤ ਦੂਰ ਹੈ',
+        reasonMind: 'ਮੇਰਾ ਮਨ ਬਦਲ ਗਿਆ',
+        reasonMistake: 'ਗਲਤੀ ਨਾਲ ਬੁੱਕ ਹੋ ਗਿਆ',
+        reasonOther: 'ਹੋਰ ਸਾਧਨ ਮਿਲ ਗਿਆ',
+        confirmCancelBtn: 'ਰੱਦ ਕਰਨ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ',
+        rateTripTitle: 'ਯਾਤਰਾ ਪੂਰੀ ਹੋਈ! ਆਪਣੀ ਰਾਈਡ ਨੂੰ ਰੇਟ ਕਰੋ',
+        aiGreeting: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ ਤੁਹਾਡਾ 24/7 QuickRide ਸਹਾਇਕ ਹਾਂ। ਮੈਂ ਤੁਹਾਡੀ ਕੀ ਮਦਦ ਕਰ ਸਕਦਾ ਹਾਂ?',
+        aiFareReply: 'ਪਹਿਲੇ 2 ਕਿਲੋਮੀਟਰ ਲਈ ₹15 ਬੇਸ ਕਿਰਾਇਆ + ₹6 ਪ੍ਰਤੀ ਵਾਧੂ ਕਿਲੋਮੀਟਰ। ₹10 ਛੋਟ ਲਈ QUICK10 ਵਰਤੋ!',
+        aiPromoReply: 'ਤੁਰੰਤ ₹10 ਛੋਟ ਲੈਣ ਲਈ ਬੁਕਿੰਗ ਸਕ੍ਰੀਨ ਤੇ QUICK10 ਦਰਜ ਕਰੋ!',
+        aiParcelReply: 'ਲੋਕਲ ਪਾਰਸਲ 5 ਕਿਲੋ ਤੱਕ ਦੇ ਪੈਕੇਜਾਂ ਲਈ ਉਪਲਬਧ ਹੈ।',
+        aiWalletReply: 'ਨਵੇਂ ਰਾਈਡਰਾਂ ਨੂੰ ₹50 ਮੁਫ਼ਤ ਬੈਲੇਂਸ ਮਿਲਦਾ ਹੈ। UPI 7055408824 ਰਾਹੀਂ ਰੀਚਾਰਜ ਕਰੋ।'
+      },
+      bn: {
+        tagline: 'দ্রুত বাইক ট্যাক্সি এবং লোকাল পার্সেল ডেলিভারি',
+        taglineShort: 'বাইক ট্যাক্সি ও পার্সেল',
+        installApp: 'ইনস্টল',
+        helpBtn: 'সাহায্য',
+        customerMode: 'কাস্টমার মোড',
+        riderMode: 'রাইডার মোড',
+        welcomeCustomer: 'তাৎক্ষণিক রাইড ও পার্সেল বুক করুন',
+        welcomeRider: 'QuickRide-এর সাথে প্রতিদিন আয় করুন',
+        loginTitle: 'মোবাইল নম্বর যাচাই করুন',
+        loginSubtitle: '৪-সংখ্যার ভেরিফিকেশন কোড পেতে তথ্য দিন',
+        fullNameLabel: 'পুরো নাম',
+        mobileLabel: '১০-সংখ্যার মোবাইল নম্বর',
+        bikeNumberLabel: 'বাইক রেজিস্ট্রেশন নম্বর',
+        riderBonusNote: 'নতুন রাইডাররা তাৎক্ষণিক ₹৫০ ফ্রি ওয়েলকাম ওয়ালেট ক্রেডিট পাবেন!',
+        sendOtpBtn: 'OTP পাঠান',
+        changeNumber: 'নম্বর পরিবর্তন করুন',
+        enterOtpTitle: '৪-সংখ্যার OTP লিখুন',
+        otpSentTo: 'ভেরিফিকেশন কোড পাঠানো হয়েছে',
+        didntReceiveOtp: 'কোড পাননি?',
+        resendOtp: 'আবার OTP পাঠান',
+        verifyContinueBtn: 'যাচাই করুন ও এগিয়ে যান',
+        bikeTaxi: 'বাইক ট্যাক্সি',
+        beatTraffic: 'ট্রাফিক এড়িয়ে চলুন',
+        localParcel: 'লোকাল পার্সেল',
+        instantDoorstep: 'দ্রুত ডেলিভারি',
+        parcelDetailsTitle: 'প্রাপক ও প্যাকেজের বিবরণ',
+        applyBtn: 'প্রয়োগ করুন',
+        distanceLabel: 'দূরত্ব',
+        totalFare: 'মোট ভাড়া',
+        payMode: 'রাইডারকে পেমেন্ট',
+        confirmBookingBtn: 'বুকিং নিশ্চিত করুন',
+        searchingRider: 'কাছাকাছি রাইডার খোঁজা হচ্ছে...',
+        connectingPartner: 'নিকটতম যাচাইকৃত QuickRide ক্যাপ্টেনের সাথে সংযোগ করা হচ্ছে',
+        cancelBookingBtn: 'অনুরোধ বাতিল করুন',
+        rideStartOtpLabel: 'রাইডারকে স্টার্ট OTP দিন',
+        otpSecurityNote: 'নিরাপদে যাত্রা শুরু করার জন্য প্রয়োজন',
+        sosShareBtn: 'নিরাপত্তা / SOS',
+        cancelRideBtn: 'রাইড বাতিল করুন',
+        navHome: 'হোম',
+        navTravel: 'ভ্রমণ',
+        navParcel: 'পার্সেল',
+        navProfile: 'প্রোফাইল',
+        travelHistoryTitle: 'বাইক ট্যাক্সি ও ভ্রমণের ইতিহাস',
+        travelHistorySub: 'আপনার সম্পন্ন এবং চলমান যাত্রাসমূহ',
+        parcelTabTitle: 'লোকাল পার্সেল ডেলিভারি',
+        parcelTabSub: 'তাৎক্ষণিক প্যাকেজ ডেলিভারি ট্র্যাক করুন',
+        savedAddresses: 'সংরক্ষিত ঠিকানা',
+        appLanguage: 'অ্যাপের ভাষা',
+        supportCenter: '২৪/৭ সাপোর্ট ও AI সহকারী',
+        logoutBtn: 'লগ আউট',
+        riderWalletTitle: 'প্রিপেইড কমিশন ওয়ালেট',
+        rechargeWalletBtn: 'UPI দিয়ে ওয়ালেট রিচার্জ করুন',
+        youAreOffline: 'আপনি অফলাইনে আছেন',
+        youAreOnline: 'আপনি অনলাইনে আছেন',
+        minWalletRule: 'অনলাইনে যেতে ন্যূনতম ₹১০ ওয়ালেট ব্যালেন্স প্রয়োজন',
+        enterCustOtpLabel: 'গ্রাহকের ৪-সংখ্যার স্টার্ট OTP লিখুন',
+        startRideBtn: 'রাইড শুরু করুন',
+        completeRideBtn: 'রাইড সম্পন্ন করুন ও ভাড়া নিন',
+        liveRequestsTitle: 'লাইভ রাইড ও পার্সেল অনুরোধ',
+        supportHeader: 'QuickRide ২৪/৭ সাপোর্ট',
+        whatsappOnlyTag: 'শুধুমাত্র WhatsApp সাপোর্ট (কোনো ফোন কল নয়)',
+        chatWhatsappBtn: 'WhatsApp-এ চ্যাট করুন',
+        chipFare: 'ভাড়ার হার?',
+        chipPromo: 'প্রোমো কোড?',
+        chipParcel: 'পার্সেল নিয়ম?',
+        chipWallet: 'রাইডার ওয়ালেট?',
+        cancelModalTitle: 'আপনি কেন বাতিল করছেন?',
+        reasonFar: 'রাইডার অনেক দূরে',
+        reasonMind: 'আমার মত পরিবর্তন হয়েছে',
+        reasonMistake: 'ভুলবশত বুক হয়েছে',
+        reasonOther: 'অন্য যানবাহন পেয়েছি',
+        confirmCancelBtn: 'বাতিল নিশ্চিত করুন',
+        rateTripTitle: 'যাত্রা সম্পন্ন! আপনার রাইড রেট করুন',
+        aiGreeting: 'নমস্কার! আমি আপনার ২৪/৭ QuickRide সহকারী। আমি কীভাবে সাহায্য করতে পারি?',
+        aiFareReply: 'প্রথম ২ কিমির জন্য ₹১৫ বেস ভাড়া + অতিরিক্ত প্রতি কিমি ₹৬। ₹১০ ছাড়ের জন্য QUICK10 ব্যবহার করুন!',
+        aiPromoReply: 'তাৎক্ষণিক ₹১০ ছাড় পেতে বুকিং স্ক্রিনে QUICK10 লিখুন!',
+        aiParcelReply: 'লোকাল পার্সেলে ৫ কেজি পর্যন্ত প্যাকেজ পাঠানো যায়।',
+        aiWalletReply: 'নতুন রাইডাররা ₹৫০ ফ্রি ব্যালেন্স পাবেন। UPI 7055408824-এ রিচার্জ করুন।'
+      },
+      ta: {
+        tagline: 'வேகமான பைக் டாக்ஸி & உள்ளூர் பார்சல் டெலிவரி',
+        taglineShort: 'பைக் டாக்ஸி & பார்சல்',
+        installApp: 'நிறுவு',
+        helpBtn: 'உதவி',
+        customerMode: 'வாடிக்கையாளர்',
+        riderMode: 'ரைடர் முறை',
+        welcomeCustomer: 'உடனடி பயணம் & பார்சல் முன்பதிவு',
+        welcomeRider: 'QuickRide மூலம் தினமும் சம்பாதிக்கவும்',
+        loginTitle: 'மொபைல் எண்ணைச் சரிபார்க்கவும்',
+        loginSubtitle: '4-இலக்க குறியீட்டைப் பெற விவரங்களை உள்ளிடவும்',
+        fullNameLabel: 'முழு பெயர்',
+        mobileLabel: '10-இலக்க மொபைல் எண்',
+        bikeNumberLabel: 'பைக் பதிவு எண்',
+        riderBonusNote: 'புதிய ரைடர்களுக்கு உடனடியாக ₹50 இலவச வாலட் கிரெடிட் கிடைக்கும்!',
+        sendOtpBtn: 'OTP அனுப்பு',
+        changeNumber: 'எண்ணை மாற்று',
+        enterOtpTitle: '4-இலக்க OTP உள்ளிடவும்',
+        otpSentTo: 'சரிபார்ப்பு குறியீடு அனுப்பப்பட்டது',
+        didntReceiveOtp: 'குறியீடு வரவில்லையா?',
+        resendOtp: 'மீண்டும் OTP அனுப்பு',
+        verifyContinueBtn: 'சரிபார்த்து தொடரவும்',
+        bikeTaxi: 'பைக் டாக்ஸி',
+        beatTraffic: 'போக்குவரத்தைத் தவிர்க்கவும்',
+        localParcel: 'உள்ளூர் பார்சல்',
+        instantDoorstep: 'உடனடி டெலிவரி',
+        parcelDetailsTitle: 'பெறுநர் & பார்சல் விவரங்கள்',
+        applyBtn: 'பயன்படுத்து',
+        distanceLabel: 'தூரம்',
+        totalFare: 'மொத்த கட்டணம்',
+        payMode: 'ரைடருக்கு செலுத்தவும்',
+        confirmBookingBtn: 'முன்பதிவை உறுதிசெய்',
+        searchingRider: 'அருகிலுள்ள ரைடரைத் தேடுகிறது...',
+        connectingPartner: 'அருகிலுள்ள சரிபார்க்கப்பட்ட QuickRide கேப்டனுடன் இணைக்கிறது',
+        cancelBookingBtn: 'கோரிக்கையை ரத்துசெய்',
+        rideStartOtpLabel: 'ரைடரிடம் தொடக்க OTP பகிரவும்',
+        otpSecurityNote: 'பயணத்தைத் தொடங்க இது அவசியம்',
+        sosShareBtn: 'பாதுகாப்பு / SOS',
+        cancelRideBtn: 'பயணத்தை ரத்துசெய்',
+        navHome: 'முகப்பு',
+        navTravel: 'பயணம்',
+        navParcel: 'பார்சல்',
+        navProfile: 'சுயவிவரம்',
+        travelHistoryTitle: 'பைக் டாக்ஸி & பயண வரலாறு',
+        travelHistorySub: 'உங்கள் முடிந்த மற்றும் நடப்பு பயணங்கள்',
+        parcelTabTitle: 'உள்ளூர் பார்சல் டெலிவரி',
+        parcelTabSub: 'உடனடி பார்சல் டெலிவரியைக் கண்காணிக்கவும்',
+        savedAddresses: 'சேமித்த முகவரிகள்',
+        appLanguage: 'செயலி மொழி',
+        supportCenter: '24/7 உதவி & AI உதவியாளர்',
+        logoutBtn: 'வெளியேறு',
+        riderWalletTitle: 'ப்ரீபெய்ட் கமிஷன் வாலட்',
+        rechargeWalletBtn: 'UPI மூலம் ரீசார்ஜ் செய்',
+        youAreOffline: 'நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்',
+        youAreOnline: 'நீங்கள் ஆன்லைனில் உள்ளீர்கள்',
+        minWalletRule: 'ஆன்லைனில் செல்ல குறைந்தபட்சம் ₹10 வாலட் இருப்பு தேவை',
+        enterCustOtpLabel: 'வாடிக்கையாளரின் 4-இலக்க OTP உள்ளிடவும்',
+        startRideBtn: 'பயணத்தைத் தொடங்கு',
+        completeRideBtn: 'பயணத்தை முடித்து கட்டணம் பெறுக',
+        liveRequestsTitle: 'நேரடி சவாரி & பார்சல் கோரிக்கைகள்',
+        supportHeader: 'QuickRide 24/7 உதவி',
+        whatsappOnlyTag: 'WhatsApp உதவி மட்டுமே (தொலைபேசி அழைப்புகள் இல்லை)',
+        chatWhatsappBtn: 'WhatsApp-ல் அரட்டை',
+        chipFare: 'கட்டண விவரம்?',
+        chipPromo: 'புரோமோ கோட்?',
+        chipParcel: 'பார்சல் விதிகள்?',
+        chipWallet: 'ரைடர் வாலட்?',
+        cancelModalTitle: 'ஏன் ரத்து செய்கிறீர்கள்?',
+        reasonFar: 'ரைடர் வெகு தொலைவில் உள்ளார்',
+        reasonMind: 'மனம் மாறிவிட்டது',
+        reasonMistake: 'தவறுதலாக முன்பதிவு செய்யப்பட்டது',
+        reasonOther: 'வேறு வாகனம் கிடைத்தது',
+        confirmCancelBtn: 'ரத்து செய்வதை உறுதிசெய்',
+        rateTripTitle: 'பயணம் முடிந்தது! மதிப்பிடவும்',
+        aiGreeting: 'வணக்கம்! நான் உங்கள் 24/7 QuickRide உதவியாளர். நான் எவ்வாறு உதவ முடியும்?',
+        aiFareReply: 'முதல் 2 கி.மீ-க்கு ₹15 அடிப்படை கட்டணம் + கூடுதல் கி.மீ-க்கு ₹6. ₹10 தள்ளுபடிக்கு QUICK10 பயன்படுத்தவும்!',
+        aiPromoReply: 'உடனடி ₹10 தள்ளுபடி பெற QUICK10 குறியீட்டை உள்ளிடவும்!',
+        aiParcelReply: '5 கிலோ வரையிலான பார்சல்களை அனுப்பலாம்.',
+        aiWalletReply: 'புதிய ரைடர்களுக்கு ₹50 இலவச இருப்பு கிடைக்கும். UPI 7055408824 மூலம் ரீசார்ஜ் செய்யவும்.'
+      },
+      te: {
+        tagline: 'వేగవంతమైన బైక్ టాక్సీ & లోకల్ పార్శిల్ డెలివరీ',
+        taglineShort: 'బైక్ టాక్సీ & పార్శిల్',
+        installApp: 'ఇన్‌స్టాల్',
+        helpBtn: 'సహాయం',
+        customerMode: 'కస్టమర్ మోడ్',
+        riderMode: 'రైడర్ మోడ్',
+        welcomeCustomer: 'తక్షణ రైడ్ & పార్శిల్ బుక్ చేయండి',
+        welcomeRider: 'QuickRide తో ప్రతిరోజూ సంపాదించండి',
+        loginTitle: 'మొబైల్ నంబర్ ధృవీకరించండి',
+        loginSubtitle: '4-అంకెల కోడ్ పొందడానికి వివరాలను నమోదు చేయండి',
+        fullNameLabel: 'పూర్తి పేరు',
+        mobileLabel: '10-అంకెల మొబైల్ నంబర్',
+        bikeNumberLabel: 'బైక్ రిజిస్ట్రేషన్ నంబర్',
+        riderBonusNote: 'కొత్త రైడర్లకు వెంటనే ₹50 ఉచిత వెల్కమ్ వాలెట్ క్రెడిట్ లభిస్తుంది!',
+        sendOtpBtn: 'OTP పంపండి',
+        changeNumber: 'నంబర్ మార్చండి',
+        enterOtpTitle: '4-అంకెల OTP నమోదు చేయండి',
+        otpSentTo: 'ధృవీకరణ కోడ్ పంపబడింది',
+        didntReceiveOtp: 'కోడ్ అందలేదా?',
+        resendOtp: 'మళ్ళీ OTP పంపండి',
+        verifyContinueBtn: 'ధృవీకరించి కొనసాగండి',
+        bikeTaxi: 'బైక్ టాక్సీ',
+        beatTraffic: 'ట్రాఫిక్ దాటండి',
+        localParcel: 'లోకల్ పార్శిల్',
+        instantDoorstep: 'తక్షణ డెలివరీ',
+        parcelDetailsTitle: 'స్వీకర్త & ప్యాకేజీ వివరాలు',
+        applyBtn: 'వర్తించు',
+        distanceLabel: 'దూరం',
+        totalFare: 'మొత్తం ఛార్జీ',
+        payMode: 'రైడర్‌కు చెల్లింపు',
+        confirmBookingBtn: 'బుకింగ్ నిర్ధారించండి',
+        searchingRider: 'సమీపంలోని రైడర్ కోసం వెతుకుతోంది...',
+        connectingPartner: 'సమీపంలోని ధృవీకరించబడిన QuickRide కెప్టెన్‌తో కలుపుతోంది',
+        cancelBookingBtn: 'అభ్యర్థన రద్దు చేయండి',
+        rideStartOtpLabel: 'రైడర్‌కు స్టార్ట్ OTP చెప్పండి',
+        otpSecurityNote: 'ప్రయాణం ప్రారంభించడానికి ఇది అవసరం',
+        sosShareBtn: 'భద్రత / SOS',
+        cancelRideBtn: 'రైడ్ రద్దు చేయండి',
+        navHome: 'హోమ్',
+        navTravel: 'ప్రయాణం',
+        navParcel: 'పార్శిల్',
+        navProfile: 'ప్రొఫైల్',
+        travelHistoryTitle: 'బైక్ టాక్సీ & ప్రయాణ చరిత్ర',
+        travelHistorySub: 'మీ పూర్తయిన మరియు కొనసాగుతున్న ప్రయాణాలు',
+        parcelTabTitle: 'లోకల్ పార్శిల్ డెలివరీలు',
+        parcelTabSub: 'తక్షణ ప్యాకేజీ డెలివరీని ట్రాక్ చేయండి',
+        savedAddresses: 'సేవ్ చేసిన చిరునామాలు',
+        appLanguage: 'యాప్ భాష',
+        supportCenter: '24/7 సపోర్ట్ & AI అసిస్టెంట్',
+        logoutBtn: 'లాగ్ అవుట్',
+        riderWalletTitle: 'ప్రీపెయిడ్ కమీషన్ వాలెట్',
+        rechargeWalletBtn: 'UPI ద్వారా రీఛార్జ్ చేయండి',
+        youAreOffline: 'మీరు ఆఫ్‌లైన్‌లో ఉన్నారు',
+        youAreOnline: 'మీరు ఆన్‌లైన్‌లో ఉన్నారు',
+        minWalletRule: 'ఆన్‌లైన్‌లోకి వెళ్లడానికి కనీసం ₹10 వాలెట్ బ్యాలెన్స్ అవసరం',
+        enterCustOtpLabel: 'కస్టమర్ 4-అంకెల స్టార్ట్ OTP నమోదు చేయండి',
+        startRideBtn: 'రైడ్ ప్రారంభించండి',
+        completeRideBtn: 'రైడ్ పూర్తి చేసి ఛార్జీ తీసుకోండి',
+        liveRequestsTitle: 'లైవ్ రైడ్ & పార్శిల్ అభ్యర్థనలు',
+        supportHeader: 'QuickRide 24/7 సపోర్ట్',
+        whatsappOnlyTag: 'WhatsApp సపోర్ట్ మాత్రమే (ఫోన్ కాల్స్ లేవు)',
+        chatWhatsappBtn: 'WhatsApp లో చాట్ చేయండి',
+        chipFare: 'ఛార్జీ వివరాలు?',
+        chipPromo: 'ప్రోమో కోడ్?',
+        chipParcel: 'పార్శిల్ నియమాలు?',
+        chipWallet: 'రైడర్ వాలెట్?',
+        cancelModalTitle: 'మీరు ఎందుకు రద్దు చేస్తున్నారు?',
+        reasonFar: 'రైడర్ చాలా దూరంలో ఉన్నారు',
+        reasonMind: 'నా మనసు మార్చుకున్నాను',
+        reasonMistake: 'పొరపాటున బుక్ అయింది',
+        reasonOther: 'మరొక వాహనం దొరికింది',
+        confirmCancelBtn: 'రద్దు నిర్ధారించండి',
+        rateTripTitle: 'ప్రయాణం పూర్తయింది! రేటింగ్ ఇవ్వండి',
+        aiGreeting: 'నమస్కారం! నేను మీ 24/7 QuickRide అసిస్టెంట్. నేను మీకు ఎలా సహాయపడగలను?',
+        aiFareReply: 'మొదటి 2 కి.మీలకు ₹15 బేస్ ఛార్జీ + అదనపు కి.మీకు ₹6. ₹10 తగ్గింపు కోసం QUICK10 వాడండి!',
+        aiPromoReply: 'తక్షణ ₹10 తగ్గింపు పొందడానికి QUICK10 కోడ్ నమోదు చేయండి!',
+        aiParcelReply: '5 కిలోల వరకు పార్శిల్ పంపవచ్చు.',
+        aiWalletReply: 'కొత్త రైడర్లకు ₹50 ఉచిత బ్యాలెన్స్ లభిస్తుంది. UPI 7055408824 ద్వారా రీఛార్జ్ చేయండి.'
+      },
+      mr: {
+        tagline: 'जलद बाईक टॅक्सी आणि लोकल पार्सल डिलिव्हरी',
+        taglineShort: 'बाईक टॅक्सी आणि पार्सल',
+        installApp: 'इन्स्टॉल',
+        helpBtn: 'मदत',
+        customerMode: 'ग्राहक मोड',
+        riderMode: 'रायडर मोड',
+        welcomeCustomer: 'त्वरित राइड आणि पार्सल बुक करा',
+        welcomeRider: 'QuickRide सोबत दररोज कमवा',
+        loginTitle: 'मोबाईल नंबर सत्यापित करा',
+        loginSubtitle: '4-अंकी पडताळणी कोड मिळवण्यासाठी तपशील भरा',
+        fullNameLabel: 'पूर्ण नाव',
+        mobileLabel: '10-अंकी मोबाईल नंबर',
+        bikeNumberLabel: 'बाईक नोंदणी क्रमांक',
+        riderBonusNote: 'नवीन रायडर्सना त्वरित ₹50 मोफत वेलकम वॉलेट क्रेडिट मिळते!',
+        sendOtpBtn: 'OTP पाठवा',
+        changeNumber: 'नंबर बदला',
+        enterOtpTitle: '4-अंकी OTP टाका',
+        otpSentTo: 'पडताळणी कोड पाठवला आहे',
+        didntReceiveOtp: 'कोड मिळाला नाही?',
+        resendOtp: 'पुन्हा OTP पाठवा',
+        verifyContinueBtn: 'सत्यापित करा आणि पुढे जा',
+        bikeTaxi: 'बाईक टॅक्सी',
+        beatTraffic: 'ट्रॅफिक टाळा',
+        localParcel: 'लोकल पार्सल',
+        instantDoorstep: 'त्वरित डिलिव्हरी',
+        parcelDetailsTitle: 'प्राप्तकर्ता आणि पॅकेज तपशील',
+        applyBtn: 'लागू करा',
+        distanceLabel: 'अंतर',
+        totalFare: 'एकूण भाडे',
+        payMode: 'रायडरला पेमेंट',
+        confirmBookingBtn: 'बुकिंग निश्चित करा',
+        searchingRider: 'जवळचा रायडर शोधत आहे...',
+        connectingPartner: 'जवळच्या सत्यापित QuickRide कॅप्टनशी जोडत आहे',
+        cancelBookingBtn: 'विनंती रद्द करा',
+        rideStartOtpLabel: 'रायडरला स्टार्ट OTP सांगा',
+        otpSecurityNote: 'सुरक्षित प्रवास सुरू करण्यासाठी आवश्यक',
+        sosShareBtn: 'सुरक्षा / SOS',
+        cancelRideBtn: 'राइड रद्द करा',
+        navHome: 'होम',
+        navTravel: 'प्रवास',
+        navParcel: 'पार्सल',
+        navProfile: 'प्रोफाइल',
+        travelHistoryTitle: 'बाईक टॅक्सी आणि प्रवास इतिहास',
+        travelHistorySub: 'तुमचे पूर्ण झालेले आणि सुरू असलेले प्रवास',
+        parcelTabTitle: 'लोकल पार्सल डिलिव्हरी',
+        parcelTabSub: 'त्वरित पॅकेज डिलिव्हरी ट्रॅक करा',
+        savedAddresses: 'जतन केलेले पत्ते',
+        appLanguage: 'ॲपची भाषा',
+        supportCenter: '24/7 सपोर्ट आणि AI सहाय्यक',
+        logoutBtn: 'लॉग आउट',
+        riderWalletTitle: 'प्रीपेड कमिशन वॉलेट',
+        rechargeWalletBtn: 'UPI द्वारे वॉलेट रिचार्ज करा',
+        youAreOffline: 'तुम्ही ऑफलाइन आहात',
+        youAreOnline: 'तुम्ही ऑनलाइन आहात',
+        minWalletRule: 'ऑनलाइन जाण्यासाठी किमान ₹10 वॉलेट शिल्लक आवश्यक आहे',
+        enterCustOtpLabel: 'ग्राहकाचा 4-अंकी स्टार्ट OTP टाका',
+        startRideBtn: 'राइड सुरू करा',
+        completeRideBtn: 'राइड पूर्ण करा आणि भाडे घ्या',
+        liveRequestsTitle: 'लाइव्ह राइड आणि पार्सल विनंत्या',
+        supportHeader: 'QuickRide 24/7 सपोर्ट',
+        whatsappOnlyTag: 'फक्त WhatsApp सपोर्ट (फोन कॉल नाहीत)',
+        chatWhatsappBtn: 'WhatsApp वर चॅट करा',
+        chipFare: 'भाडे दर?',
+        chipPromo: 'प्रोमो कोड?',
+        chipParcel: 'पार्सल नियम?',
+        chipWallet: 'रायडर वॉलेट?',
+        cancelModalTitle: 'तुम्ही का रद्द करत आहात?',
+        reasonFar: 'रायडर खूप दूर आहे',
+        reasonMind: 'माझे मन बदलले',
+        reasonMistake: 'चुकून बुक झाले',
+        reasonOther: 'दुसरे वाहन मिळाले',
+        confirmCancelBtn: 'रद्द करण्याची पुष्टी करा',
+        rateTripTitle: 'प्रवास पूर्ण झाला! रेटिंग द्या',
+        aiGreeting: 'नमस्कार! मी तुमचा 24/7 QuickRide सहाय्यक आहे. मी तुम्हाला कशी मदत करू शकतो?',
+        aiFareReply: 'पहिल्या 2 किमीसाठी ₹15 मूळ भाडे + प्रति अतिरिक्त किमी ₹6. ₹10 सवलतीसाठी QUICK10 वापरा!',
+        aiPromoReply: 'त्वरित ₹10 सूट मिळवण्यासाठी बुकिंग स्क्रीनवर QUICK10 टाका!',
+        aiParcelReply: 'लोकल पार्सलद्वारे 5 किलोपर्यंतचे पॅकेज पाठवता येते.',
+        aiWalletReply: 'नवीन रायडर्सना ₹50 मोफत बॅलन्स मिळतो. UPI 7055408824 वर रिचार्ज करा.'
+      }
+    };
+
+    function t(key) {
+      const pack = TRANSLATIONS[appState.lang] || TRANSLATIONS.en;
+      return pack[key] || TRANSLATIONS.en[key] || key;
+    }
+
+    function changeLanguage(langCode) {
+      appState.lang = langCode;
+      document.getElementById('languageSelector').value = langCode;
+      const profSel = document.getElementById('profileLangSelect');
+      if (profSel) profSel.value = langCode;
+
+      // Support RTL layout cleanly for Urdu
+      document.documentElement.dir = langCode === 'ur' ? 'rtl' : 'ltr';
+
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        el.textContent = t(key);
+      });
+
+      // Update role banner if on auth screen
+      const roleBanner = document.getElementById('authRoleBanner');
+      if (roleBanner) {
+        roleBanner.textContent = appState.loginRole === 'customer' ? t('welcomeCustomer') : t('welcomeRider');
+      }
+      resetAiChatGreeting();
+    }
+
+    // -----------------------------------------------------------
+    // 4. TOAST NOTIFICATION HELPER
+    // -----------------------------------------------------------
+    let toastTimeout = null;
+    function showToast(title, message, duration = 6500) {
+      const toast = document.getElementById('topToast');
+      document.getElementById('toastTitle').textContent = title;
+      document.getElementById('toastMessage').textContent = message;
+      toast.classList.remove('opacity-0', '-translate-y-6', 'pointer-events-none');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        hideToast();
+      }, duration);
+    }
+
+    function hideToast() {
+      const toast = document.getElementById('topToast');
+      toast.classList.add('opacity-0', '-translate-y-6', 'pointer-events-none');
+      toast.classList.remove('opacity-100', 'translate-y-0');
+    }
+
+    // -----------------------------------------------------------
+    // 5. OTP-VERIFIED LOGIN & REGISTRATION (CUSTOMER / RIDER)
+    // -----------------------------------------------------------
+    function setLoginRole(role) {
+      appState.loginRole = role;
+      const custBtn = document.getElementById('toggleCustomerBtn');
+      const riderBtn = document.getElementById('toggleRiderBtn');
+      const riderFields = document.getElementById('riderSignupFields');
+      const banner = document.getElementById('authRoleBanner');
+
+      if (role === 'customer') {
+        custBtn.className = 'py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all bg-[#FFD600] text-[#111111] shadow';
+        riderBtn.className = 'py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all text-gray-300 hover:text-white';
+        riderFields.classList.add('hidden');
+        banner.textContent = t('welcomeCustomer');
+      } else {
+        riderBtn.className = 'py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all bg-[#FFD600] text-[#111111] shadow';
+        custBtn.className = 'py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all text-gray-300 hover:text-white';
+        riderFields.classList.remove('hidden');
+        banner.textContent = t('welcomeRider');
+      }
+    }
+
+    function setupOtpInputs() {
+      const inputs = document.querySelectorAll('.otp-digit');
+      inputs.forEach((input, idx) => {
+        input.addEventListener('input', (e) => {
+          input.value = input.value.replace(/[^0-9]/g, '');
+          if (input.value && idx < inputs.length - 1) {
+            inputs[idx + 1].focus();
+          }
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !input.value && idx > 0) {
+            inputs[idx - 1].focus();
+          }
+        });
+      });
+    }
+
+    function sendLoginOtp() {
+      const name = document.getElementById('authNameInput').value.trim();
+      const phone = document.getElementById('authPhoneInput').value.trim().replace(/\D/g, '');
+      const bike = document.getElementById('authBikeInput').value.trim().toUpperCase();
+
+      if (!name) {
+        showToast('Required Field', 'Please enter your full name.');
+        return;
+      }
+      if (phone.length !== 10) {
+        showToast('Invalid Phone', 'Please enter a valid 10-digit mobile number.');
+        return;
+      }
+      if (appState.loginRole === 'rider' && bike.length < 4) {
+        showToast('Bike Number Required', 'Please enter your bike registration number.');
+        return;
+      }
+
+      // Generate 4-digit OTP and show clearly in the persistent banner + top toast
+      appState.generatedOtp = String(Math.floor(1000 + Math.random() * 9000));
+      document.getElementById('displayOtpPhone').textContent = '+91 ' + phone;
+      document.getElementById('visibleGeneratedOtpCode').textContent = appState.generatedOtp;
+      document.getElementById('authStep1').classList.add('hidden');
+      document.getElementById('authStep2').classList.remove('hidden');
+
+      document.querySelectorAll('.otp-digit').forEach(inp => inp.value = '');
+      document.querySelectorAll('.otp-digit')[0].focus();
+
+      showToast('QuickRide OTP Code', `Your Verification OTP is: ${appState.generatedOtp}`, 15000);
+    }
+
+    function autoFillGeneratedOtp() {
+      if (!appState.generatedOtp) return;
+      const digits = String(appState.generatedOtp).split('');
+      const inputs = document.querySelectorAll('.otp-digit');
+      inputs.forEach((inp, idx) => {
+        inp.value = digits[idx] || '';
+      });
+      if (inputs[3]) inputs[3].focus();
+    }
+
+    function resendLoginOtp() {
+      appState.generatedOtp = String(Math.floor(1000 + Math.random() * 9000));
+      document.getElementById('visibleGeneratedOtpCode').textContent = appState.generatedOtp;
+      document.querySelectorAll('.otp-digit').forEach(inp => inp.value = '');
+      document.querySelectorAll('.otp-digit')[0].focus();
+      showToast('New OTP Sent', `Your Verification OTP is: ${appState.generatedOtp}`, 15000);
+    }
+
+    function resendLoginOtp() {
+      appState.generatedOtp = String(Math.floor(1000 + Math.random() * 9000));
+      showToast('New OTP Sent', `Your new 4-digit verification OTP is ${appState.generatedOtp}`, 12000);
+    }
+
+    function backToStep1() {
+      document.getElementById('authStep2').classList.add('hidden');
+      document.getElementById('authStep1').classList.remove('hidden');
+    }
+
+    async function verifyLoginOtp() {
+      const entered = Array.from(document.querySelectorAll('.otp-digit')).map(i => i.value).join('');
+      if (entered.length !== 4 || entered !== appState.generatedOtp) {
+        showToast('Invalid OTP', 'Please enter the exact 4-digit OTP shown in the notification.');
+        return;
+      }
+
+      const name = document.getElementById('authNameInput').value.trim();
+      const phone = document.getElementById('authPhoneInput').value.trim().replace(/\D/g, '');
+      const bike = document.getElementById('authBikeInput').value.trim().toUpperCase();
+      const role = appState.loginRole;
+
+      const btn = document.getElementById('verifyOtpBtn');
+      btn.disabled = true;
+
+      try {
+        if (role === 'customer') {
+          let userRecord = { id: 'usr_' + phone, name, phone, role: 'customer', created_at: new Date().toISOString() };
+          if (supabaseClient) {
+            const { data: existing } = await supabaseClient.from('users').select('*').eq('phone', phone).maybeSingle();
+            if (existing) {
+              userRecord = { ...existing, name, role: 'customer' };
+              await supabaseClient.from('users').update({ name }).eq('phone', phone);
+            } else {
+              const { data: inserted } = await supabaseClient.from('users').insert([{ name, phone }]).select().maybeSingle();
+              if (inserted) userRecord = { ...inserted, role: 'customer' };
+            }
+          }
+          appState.currentUser = userRecord;
+        } else {
+          // Rider Registration / Login with ₹50 Welcome Wallet Credit for new riders
+          let riderRecord = {
+            id: 'rdr_' + phone,
+            name,
+            phone,
+            bike_number: bike,
+            wallet_balance: 50,
+            is_online: false,
+            role: 'rider'
+          };
+          if (supabaseClient) {
+            const { data: existingRider } = await supabaseClient.from('riders').select('*').eq('phone', phone).maybeSingle();
+            if (existingRider) {
+              riderRecord = { ...existingRider, name, bike_number: bike || existingRider.bike_number, role: 'rider' };
+              await supabaseClient.from('riders').update({ name, bike_number: riderRecord.bike_number }).eq('phone', phone);
+            } else {
+              const { data: newRider } = await supabaseClient
+                .from('riders')
+                .insert([{ name, phone, bike_number: bike, wallet_balance: 50, is_online: false }])
+                .select()
+                .maybeSingle();
+              if (newRider) riderRecord = { ...newRider, role: 'rider' };
+            }
+          }
+          appState.currentUser = riderRecord;
+        }
+
+        localStorage.setItem('qr_session_user', JSON.stringify(appState.currentUser));
+        hideToast();
+        enterAuthenticatedApp();
+      } catch (e) {
+        console.warn('Auth sync fallback:', e);
+        appState.currentUser = {
+          id: (role === 'rider' ? 'rdr_' : 'usr_') + phone,
+          name,
+          phone,
+          role,
+          bike_number: bike,
+          wallet_balance: 50,
+          is_online: false
+        };
+        localStorage.setItem('qr_session_user', JSON.stringify(appState.currentUser));
+        enterAuthenticatedApp();
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function enterAuthenticatedApp() {
+      const user = appState.currentUser;
+      if (!user) return;
+
+      document.getElementById('authScreen').classList.add('hidden');
+      const roleBadge = document.getElementById('roleBadge');
+      roleBadge.classList.remove('hidden');
+
+      if (user.role === 'customer') {
+        roleBadge.textContent = 'Customer';
+        document.getElementById('riderApp').classList.add('hidden');
+        document.getElementById('customerApp').classList.remove('hidden');
+
+        document.getElementById('profileUserName').textContent = user.name;
+        document.getElementById('profileUserPhone').textContent = '+91 ' + user.phone;
+        document.getElementById('profileInitials').textContent = user.name.slice(0, 2).toUpperCase();
+
+        initCustomerMap();
+        recalculateFare();
+      } else {
+        roleBadge.textContent = 'Captain';
+        document.getElementById('customerApp').classList.add('hidden');
+        document.getElementById('riderApp').classList.remove('hidden');
+
+        document.getElementById('riderFooterName').textContent = user.name;
+        document.getElementById('riderFooterBike').textContent = user.bike_number || 'VERIFIED BIKE';
+        updateRiderWalletUI();
+      }
+
+      startRealtimePolling();
+    }
+
+    function logoutUser() {
+      localStorage.removeItem('qr_session_user');
+      appState.currentUser = null;
+      appState.activeOrder = null;
+      if (appState.pollingTimer) clearInterval(appState.pollingTimer);
+
+      document.getElementById('customerApp').classList.add('hidden');
+      document.getElementById('riderApp').classList.add('hidden');
+      document.getElementById('roleBadge').classList.add('hidden');
+      document.getElementById('authScreen').classList.remove('hidden');
+      backToStep1();
+    }
+
+    // -----------------------------------------------------------
+    // 6. INTERACTIVE LEAFLET MAP & AUTOMATIC KM/FARE CALCULATOR
+    // -----------------------------------------------------------
+    let leafletMap = null;
+    let pickupMarker = null;
+    let dropMarker = null;
+    let routeLine = null;
+
+    const ROUTE_PRESETS = [
+      {
+        pickup: 'Central Railway Station, Gate 1',
+        drop: 'Tech Park Metro Plaza',
+        pCoords: [26.8318, 80.9195],
+        dCoords: [26.8545, 80.9462]
+      },
+      {
+        pickup: 'Civil Lines Business Square',
+        drop: 'Gomti IT Innovation Hub',
+        pCoords: [26.8580, 80.9350],
+        dCoords: [26.8620, 81.0025]
+      },
+      {
+        pickup: 'Phoenix City Mall Entrance',
+        drop: 'Amausi Domestic Airport Terminal',
+        pCoords: [26.7985, 80.8965],
+        dCoords: [26.7606, 80.8893]
+      }
+    ];
+
+    function initCustomerMap() {
+      if (leafletMap) {
+        setTimeout(() => leafletMap.invalidateSize(), 200);
+        return;
+      }
+
+      const start = ROUTE_PRESETS[0].pCoords;
+      const end = ROUTE_PRESETS[0].dCoords;
+
+      leafletMap = L.map('customerMap', {
+        zoomControl: false,
+        attributionControl: true
+      }).setView([26.843, 80.932], 13);
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(leafletMap);
+
+      const pickupIcon = L.divIcon({
+        className: 'custom-pin',
+        html: `<div style="width:22px;height:22px;background:#10B981;border:3px solid #111111;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,0.4);"></div>`,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      });
+
+      const dropIcon = L.divIcon({
+        className: 'custom-pin',
+        html: `<div style="width:24px;height:24px;background:#FFD600;border:3px solid #111111;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,0.4);"></div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+      });
+
+      pickupMarker = L.marker(start, { icon: pickupIcon, draggable: true }).addTo(leafletMap);
+      dropMarker = L.marker(end, { icon: dropIcon, draggable: true }).addTo(leafletMap);
+
+      routeLine = L.polyline([start, end], {
+        color: '#111111',
+        weight: 5,
+        opacity: 0.9,
+        dashArray: '10, 8'
+      }).addTo(leafletMap);
+
+      pickupMarker.on('dragend', updateRouteFromMarkers);
+      dropMarker.on('dragend', updateRouteFromMarkers);
+
+      updateRouteFromMarkers();
+    }
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      // Multiply by 1.25 road winding factor for realistic city road distance
+      return Math.max(1.2, +(R * c * 1.25).toFixed(1));
+    }
+
+    function updateRouteFromMarkers() {
+      if (!pickupMarker || !dropMarker || !routeLine) return;
+      const p = pickupMarker.getLatLng();
+      const d = dropMarker.getLatLng();
+      routeLine.setLatLngs([p, d]);
+      leafletMap.fitBounds(L.latLngBounds([p, d]), { padding: [45, 45] });
+
+      appState.distanceKm = haversineKm(p.lat, p.lng, d.lat, d.lng);
+      recalculateFare();
+    }
+
+    function applyRoutePreset(index) {
+      const preset = ROUTE_PRESETS[index];
+      if (!preset) return;
+      document.getElementById('pickupInput').value = preset.pickup;
+      document.getElementById('dropInput').value = preset.drop;
+      if (pickupMarker && dropMarker) {
+        pickupMarker.setLatLng(preset.pCoords);
+        dropMarker.setLatLng(preset.dCoords);
+        updateRouteFromMarkers();
+      }
+    }
+
+    function handleLocationTextChange() {
+      const pText = document.getElementById('pickupInput').value.trim();
+      const dText = document.getElementById('dropInput').value.trim();
+      if (pText && dText) {
+        // Deterministic distance variation based on address string length so typing updates fare smoothly
+        const hashKm = Math.max(1.5, +(((pText.length + dText.length) % 11) + 2.2).toFixed(1));
+        appState.distanceKm = hashKm;
+        recalculateFare();
+      }
+    }
+
+    function selectServiceType(type) {
+      appState.serviceType = type;
+      const bikeBtn = document.getElementById('serviceBikeBtn');
+      const parcelBtn = document.getElementById('serviceParcelBtn');
+      const parcelBox = document.getElementById('parcelFieldsBox');
+
+      if (type === 'bike') {
+        bikeBtn.className = 'p-3 rounded-2xl border-2 border-[#111111] bg-[#FFD600]/20 flex items-center gap-3 text-left transition';
+        bikeBtn.querySelector('div').className = 'w-10 h-10 rounded-xl bg-[#111111] text-[#FFD600] flex items-center justify-center shrink-0';
+        parcelBtn.className = 'p-3 rounded-2xl border-2 border-gray-200 bg-gray-50 flex items-center gap-3 text-left transition';
+        parcelBtn.querySelector('div').className = 'w-10 h-10 rounded-xl bg-gray-200 text-[#111111] flex items-center justify-center shrink-0';
+        parcelBox.classList.add('hidden');
+      } else {
+        parcelBtn.className = 'p-3 rounded-2xl border-2 border-[#111111] bg-[#FFD600]/20 flex items-center gap-3 text-left transition';
+        parcelBtn.querySelector('div').className = 'w-10 h-10 rounded-xl bg-[#111111] text-[#FFD600] flex items-center justify-center shrink-0';
+        bikeBtn.className = 'p-3 rounded-2xl border-2 border-gray-200 bg-gray-50 flex items-center gap-3 text-left transition';
+        bikeBtn.querySelector('div').className = 'w-10 h-10 rounded-xl bg-gray-200 text-[#111111] flex items-center justify-center shrink-0';
+        parcelBox.classList.remove('hidden');
+      }
+      recalculateFare();
+    }
+
+    function calculateFareAmount(km, promoApplied) {
+      // ₹15 base fare for first 2 km + ₹6 per extra km
+      const extraKm = Math.max(0, km - 2);
+      const rawFare = Math.round(15 + extraKm * 6);
+      const discount = promoApplied ? 10 : 0;
+      return Math.max(10, rawFare - discount);
+    }
+
+    function recalculateFare() {
+      const km = appState.distanceKm;
+      const finalFare = calculateFareAmount(km, appState.promoApplied);
+
+      document.getElementById('mapDistanceBadge').textContent = km + ' km';
+      document.getElementById('fareKmText').textContent = km;
+      document.getElementById('totalFareAmount').textContent = finalFare;
+
+      const discRow = document.getElementById('discountRow');
+      if (appState.promoApplied) {
+        discRow.classList.remove('hidden');
+      } else {
+        discRow.classList.add('hidden');
+      }
+    }
+
+    function applyPromoCode() {
+      const code = document.getElementById('promoCodeInput').value.trim().toUpperCase();
+      const msg = document.getElementById('promoStatusMsg');
+      if (code === 'QUICK10') {
+        appState.promoApplied = true;
+        msg.textContent = '✓ Promo QUICK10 applied! ₹10 instant discount unlocked.';
+        msg.className = 'text-[11px] font-bold text-emerald-600 -mt-2';
+        msg.classList.remove('hidden');
+        recalculateFare();
+        showToast('Promo Applied', '₹10 instant discount applied to your fare!');
+      } else {
+        appState.promoApplied = false;
+        msg.textContent = 'Invalid promo code. Try QUICK10 for ₹10 off.';
+        msg.className = 'text-[11px] font-bold text-red-600 -mt-2';
+        msg.classList.remove('hidden');
+        recalculateFare();
+      }
+    }
+
+    // -----------------------------------------------------------
+    // 7. CUSTOMER BOOKING, RADAR, ACTIVE RIDE, SOS, CANCEL & RATING
+    // -----------------------------------------------------------
+    async function createBookingOrder() {
+      const pickup = document.getElementById('pickupInput').value.trim();
+      const drop = document.getElementById('dropInput').value.trim();
+      const paymentMode = document.getElementById('paymentMethodSelect').value;
+
+      if (!pickup || !drop) {
+        showToast('Missing Location', 'Please enter both Pickup and Drop locations.');
+        return;
+      }
+
+      let parcelDetails = null;
+      if (appState.serviceType === 'parcel') {
+        const rName = document.getElementById('receiverNameInput').value.trim();
+        const rPhone = document.getElementById('receiverPhoneInput').value.trim();
+        const itemType = document.getElementById('parcelItemTypeInput').value;
+        if (!rName || rPhone.length < 10) {
+          showToast('Parcel Info Required', 'Please enter Receiver Name and 10-digit Phone.');
+          return;
+        }
+        parcelDetails = { receiver_name: rName, receiver_phone: rPhone, item_type: itemType };
+      }
+
+      const fare = calculateFareAmount(appState.distanceKm, appState.promoApplied);
+      const rideOtp = String(Math.floor(1000 + Math.random() * 9000));
+
+      const newOrder = {
+        customer_name: appState.currentUser.name,
+        customer_phone: appState.currentUser.phone,
+        service_type: appState.serviceType,
+        pickup_location: pickup,
+        drop_location: drop,
+        distance_km: appState.distanceKm,
+        fare: fare,
+        payment_method: paymentMode,
+        status: 'pending',
+        ride_otp: rideOtp,
+        parcel_details: parcelDetails ? JSON.stringify(parcelDetails) : null,
+        rider_name: null,
+        rider_phone: null,
+        rider_bike: null
+      };
+
+      const btn = document.getElementById('confirmBookingBtn');
+      btn.disabled = true;
+
+      try {
+        let savedOrder = { ...newOrder, id: 'ORD-' + Date.now(), created_at: new Date().toISOString() };
+        if (supabaseClient) {
+          const { data, error } = await supabaseClient.from('orders').insert([newOrder]).select().maybeSingle();
+          if (!error && data) savedOrder = data;
+        }
+        saveLocalOrderFallback(savedOrder);
+        appState.activeOrder = savedOrder;
+        renderCustomerOrderUI();
+        showToast('Booking Confirmed', 'Searching for verified QuickRide captains nearby...');
+      } catch (err) {
+        console.warn('Order insert fallback:', err);
+        const fallbackOrder = { ...newOrder, id: 'ORD-' + Date.now(), created_at: new Date().toISOString() };
+        saveLocalOrderFallback(fallbackOrder);
+        appState.activeOrder = fallbackOrder;
+        renderCustomerOrderUI();
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderCustomerOrderUI() {
+      const order = appState.activeOrder;
+      const bookingPanel = document.getElementById('bookingPanel');
+      const radarPanel = document.getElementById('searchingRadarPanel');
+      const activePanel = document.getElementById('activeRidePanel');
+
+      if (!order || order.status === 'cancelled' || order.status === 'completed') {
+        bookingPanel.classList.remove('hidden');
+        radarPanel.classList.add('hidden');
+        activePanel.classList.add('hidden');
+        return;
+      }
+
+      if (order.status === 'pending') {
+        bookingPanel.classList.add('hidden');
+        radarPanel.classList.remove('hidden');
+        activePanel.classList.add('hidden');
+        document.getElementById('searchingOrderId').textContent = '#' + String(order.id).slice(-6).toUpperCase();
+        document.getElementById('searchingOrderFare').textContent = '₹' + order.fare + ' (' + order.payment_method + ')';
+        return;
+      }
+
+      if (order.status === 'accepted' || order.status === 'started') {
+        bookingPanel.classList.add('hidden');
+        radarPanel.classList.add('hidden');
+        activePanel.classList.remove('hidden');
+
+        document.getElementById('activeRideFare').textContent = order.fare;
+        document.getElementById('assignedRiderName').textContent = order.rider_name || 'QuickRide Captain';
+        document.getElementById('assignedRiderBike').textContent = order.rider_bike || 'VERIFIED BIKE';
+
+        const rPhone = (order.rider_phone || '7055408824').replace(/\D/g, '');
+        document.getElementById('whatsappRiderLink').href = `https://wa.me/91${rPhone}?text=Hi%20Captain,%20I%20am%20your%20QuickRide%20customer.`;
+
+        const badge = document.getElementById('activeRideStatusBadge');
+        const otpBanner = document.getElementById('rideStartOtpBanner');
+        const cancelBtn = document.getElementById('activeCancelBtn');
+
+        if (order.status === 'accepted') {
+          badge.textContent = 'Rider Assigned • Share OTP to Start';
+          badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-[#FFD600] text-[#111111]';
+          otpBanner.classList.remove('hidden');
+          cancelBtn.classList.remove('hidden');
+
+          const otpStr = String(order.ride_otp || '4829').padStart(4, '0');
+          document.getElementById('customerRideOtpDigits').innerHTML = otpStr.split('').map(d =>
+            `<span class="w-8 h-9 rounded-lg bg-[#FFD600] text-[#111111] font-extrabold text-lg flex items-center justify-center">${d}</span>`
+          ).join('');
+        } else {
+          badge.textContent = 'Trip In Progress • Heading to Drop';
+          badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800';
+          otpBanner.classList.add('hidden');
+          cancelBtn.classList.add('hidden');
+        }
+      }
+    }
+
+    function openCancelReasonModal() {
+      document.getElementById('cancelReasonModal').classList.remove('hidden');
+    }
+
+    async function confirmOrderCancellation() {
+      const selected = document.querySelector('input[name="cancelReason"]:checked');
+      const reason = selected ? selected.value : 'Cancelled by customer';
+      closeModal('cancelReasonModal');
+
+      if (!appState.activeOrder) return;
+      const orderId = appState.activeOrder.id;
+
+      try {
+        if (supabaseClient && !String(orderId).startsWith('ORD-')) {
+          await supabaseClient.from('orders').update({ status: 'cancelled', cancel_reason: reason }).eq('id', orderId);
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+
+      updateLocalOrderFallback(orderId, { status: 'cancelled', cancel_reason: reason });
+      appState.activeOrder = null;
+      renderCustomerOrderUI();
+      showToast('Booking Cancelled', `Reason: ${reason}`);
+    }
+
+    function openSosModal() {
+      document.getElementById('sosModal').classList.remove('hidden');
+    }
+
+    function shareLiveRideOnWhatsapp() {
+      const order = appState.activeOrder || {};
+      const msg = `🚨 QuickRide Safety Share:\nCustomer: ${appState.currentUser?.name}\nCaptain: ${order.rider_name || 'Assigned'}\nBike: ${order.rider_bike || 'N/A'}\nPickup: ${order.pickup_location}\nDrop: ${order.drop_location}`;
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+    }
+
+    // Post-Ride 1-to-5 Star Rating Logic
+    function setStarRating(stars) {
+      appState.selectedStarRating = stars;
+      document.querySelectorAll('.star-btn').forEach((btn, idx) => {
+        btn.className = idx < stars ? 'star-btn text-3xl text-[#FFD600]' : 'star-btn text-3xl text-gray-300';
+      });
+    }
+
+    function toggleFeedbackTag(el) {
+      el.classList.toggle('bg-[#FFD600]');
+      el.classList.toggle('border-[#111111]');
+    }
+
+    function submitTripRating() {
+      closeModal('ratingModal');
+      showToast('Thank You!', `You rated your trip ${appState.selectedStarRating} ★`);
+    }
+
+    // Customer Bottom Navigation Tabs
+    function switchCustomerTab(tabName, preselectService = null) {
+      ['Home', 'Travel', 'Parcel', 'Profile'].forEach(t => {
+        document.getElementById('custTab' + t).classList.add('hidden');
+        document.getElementById('navBtn' + t).className = 'flex flex-col items-center justify-center py-1 text-gray-400 hover:text-white transition';
+      });
+
+      const cap = tabName.charAt(0).toUpperCase() + tabName.slice(1);
+      document.getElementById('custTab' + cap).classList.remove('hidden');
+      document.getElementById('navBtn' + cap).className = 'flex flex-col items-center justify-center py-1 text-[#FFD600] transition';
+
+      if (tabName === 'home') {
+        if (preselectService) selectServiceType(preselectService);
+        if (leafletMap) setTimeout(() => leafletMap.invalidateSize(), 150);
+      } else if (tabName === 'travel' || tabName === 'parcel') {
+        renderCustomerHistories();
+      }
+    }
+
+    function useSavedAddress(addr) {
+      document.getElementById('dropInput').value = addr;
+      handleLocationTextChange();
+      switchCustomerTab('home');
+      showToast('Drop Location Updated', addr);
+    }
+
+    function renderCustomerHistories() {
+      const myPhone = appState.currentUser?.phone;
+      const myOrders = appState.allOrders.filter(o => o.customer_phone === myPhone);
+      const rides = myOrders.filter(o => o.service_type !== 'parcel');
+      const parcels = myOrders.filter(o => o.service_type === 'parcel');
+
+      const buildCard = (o) => `
+        <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${o.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : o.status === 'cancelled' ? 'bg-red-100 text-red-600' : 'bg-[#FFD600] text-[#111111]'}">${o.status}</span>
+            <span class="text-sm font-extrabold text-[#111111]">₹${o.fare}</span>
+          </div>
+          <p class="text-xs font-bold text-gray-700 truncate">From: <span class="text-[#111111]">${o.pickup_location}</span></p>
+          <p class="text-xs font-bold text-gray-700 truncate">To: <span class="text-[#111111]">${o.drop_location}</span></p>
+          <div class="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-gray-100">
+            <span>${o.distance_km || 3.0} km • ${o.payment_method || 'Cash'}</span>
+            <span>${o.rider_name ? 'Captain: ' + o.rider_name : ''}</span>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('travelHistoryList').innerHTML = rides.length
+        ? rides.map(buildCard).join('')
+        : `<div class="bg-white rounded-2xl p-6 text-center text-xs text-gray-500 font-semibold border border-gray-200">No Bike Taxi trips yet. Book your first fast ride!</div>`;
+
+      document.getElementById('parcelHistoryList').innerHTML = parcels.length
+        ? parcels.map(buildCard).join('')
+        : `<div class="bg-white rounded-2xl p-6 text-center text-xs text-gray-500 font-semibold border border-gray-200">No Local Parcel deliveries yet. Send packages across town in minutes!</div>`;
+    }
+
+    // -----------------------------------------------------------
+    // 8. RIDER / PARTNER MODE & PREPAID COMMISSION WALLET
+    // -----------------------------------------------------------
+    function updateRiderWalletUI() {
+      const user = appState.currentUser;
+      if (!user || user.role !== 'rider') return;
+
+      const bal = Number(user.wallet_balance || 0);
+      document.getElementById('riderWalletBalance').textContent = bal.toFixed(2);
+
+      const toggleBtn = document.getElementById('riderOnlineToggleBtn');
+      const knob = document.getElementById('riderOnlineKnob');
+      const dutyTitle = document.getElementById('riderDutyTitle');
+
+      if (user.is_online && bal > 10) {
+        toggleBtn.className = 'w-16 h-9 rounded-full bg-emerald-500 p-1 transition-colors flex items-center';
+        knob.className = 'w-7 h-7 rounded-full bg-white shadow transform transition-transform translate-x-7';
+        dutyTitle.textContent = t('youAreOnline');
+        dutyTitle.className = 'text-sm font-extrabold text-emerald-400';
+      } else {
+        user.is_online = false;
+        toggleBtn.className = 'w-16 h-9 rounded-full bg-gray-700 p-1 transition-colors flex items-center';
+        knob.className = 'w-7 h-7 rounded-full bg-white shadow transform transition-transform translate-x-0';
+        dutyTitle.textContent = t('youAreOffline');
+        dutyTitle.className = 'text-sm font-extrabold text-white';
+      }
+    }
+
+    async function toggleRiderOnlineStatus() {
+      const user = appState.currentUser;
+      if (!user) return;
+      const bal = Number(user.wallet_balance || 0);
+
+      if (!user.is_online && bal <= 10) {
+        showToast('Low Wallet Balance', 'Minimum ₹10 wallet balance is required to go Online. Please recharge via UPI.');
+        openWalletRechargeModal();
+        return;
+      }
+
+      user.is_online = !user.is_online;
+      localStorage.setItem('qr_session_user', JSON.stringify(user));
+      updateRiderWalletUI();
+      renderRiderOrdersFeed();
+
+      try {
+        if (supabaseClient) {
+          await supabaseClient.from('riders').update({ is_online: user.is_online }).eq('phone', user.phone);
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+
+      showToast(user.is_online ? 'You are Now Online' : 'You are Offline', user.is_online ? 'Ready to receive nearby ride & parcel requests.' : 'You will not receive new requests.');
+    }
+
+    function openWalletRechargeModal() {
+      document.getElementById('walletRechargeModal').classList.remove('hidden');
+    }
+
+    function copyUpiNumber() {
+      const temp = document.createElement('input');
+      temp.value = '7055408824';
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+      showToast('Copied!', 'UPI ID/Number 7055408824 copied to clipboard.');
+    }
+
+    function renderRiderOrdersFeed() {
+      const user = appState.currentUser;
+      if (!user || user.role !== 'rider') return;
+
+      // Check if rider currently has an active order
+      const myActive = appState.allOrders.find(o => o.rider_phone === user.phone && (o.status === 'accepted' || o.status === 'started'));
+      const activeCard = document.getElementById('riderActiveOrderCard');
+
+      if (myActive) {
+        appState.activeOrder = myActive;
+        activeCard.classList.remove('hidden');
+        document.getElementById('riderCurrentFare').textContent = myActive.fare;
+        document.getElementById('riderCustName').textContent = myActive.customer_name;
+        document.getElementById('riderCustPhone').textContent = myActive.customer_phone;
+        document.getElementById('riderPickupText').textContent = myActive.pickup_location;
+        document.getElementById('riderDropText').textContent = myActive.drop_location;
+
+        const parcelDiv = document.getElementById('riderParcelInfo');
+        if (myActive.service_type === 'parcel' && myActive.parcel_details) {
+          try {
+            const p = typeof myActive.parcel_details === 'string' ? JSON.parse(myActive.parcel_details) : myActive.parcel_details;
+            parcelDiv.textContent = `Parcel Receiver: ${p.receiver_name} (${p.receiver_phone}) • ${p.item_type}`;
+            parcelDiv.classList.remove('hidden');
+          } catch (_) {
+            parcelDiv.classList.add('hidden');
+          }
+        } else {
+          parcelDiv.classList.add('hidden');
+        }
+
+        if (myActive.status === 'accepted') {
+          document.getElementById('riderStartOtpBox').classList.remove('hidden');
+          document.getElementById('riderCompleteBox').classList.add('hidden');
+        } else {
+          document.getElementById('riderStartOtpBox').classList.add('hidden');
+          document.getElementById('riderCompleteBox').classList.remove('hidden');
+        }
+      } else {
+        appState.activeOrder = null;
+        activeCard.classList.add('hidden');
+      }
+
+      // Render pending orders feed when Online
+      const feedEl = document.getElementById('riderOrdersFeed');
+      if (!user.is_online) {
+        feedEl.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-xs text-gray-500 font-bold border border-gray-200">Switch ON your duty toggle above to view live ride and parcel requests.</div>`;
+        return;
+      }
+
+      const pendingOrders = appState.allOrders.filter(o => o.status === 'pending');
+      if (!pendingOrders.length) {
+        feedEl.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-xs text-gray-500 font-bold border border-gray-200">No pending requests right now. Auto-scanning every 3 seconds...</div>`;
+        return;
+      }
+
+      feedEl.innerHTML = pendingOrders.map(o => `
+        <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${o.service_type === 'parcel' ? 'bg-indigo-100 text-indigo-800' : 'bg-[#FFD600] text-[#111111]'}">
+              ${o.service_type === 'parcel' ? '📦 Local Parcel' : '🏍️ Bike Taxi'} • ${o.distance_km || 3} km
+            </span>
+            <span class="text-lg font-extrabold text-[#111111]">₹${o.fare}</span>
+          </div>
+          <div class="text-xs space-y-1">
+            <p class="font-bold text-emerald-700 truncate">Pickup: <span class="text-[#111111]">${o.pickup_location}</span></p>
+            <p class="font-bold text-amber-700 truncate">Drop: <span class="text-[#111111]">${o.drop_location}</span></p>
+          </div>
+          <button onclick="riderAcceptOrder('${o.id}')" ${myActive ? 'disabled' : ''} class="w-full py-3 rounded-xl bg-[#111111] hover:bg-black disabled:opacity-40 text-[#FFD600] font-extrabold text-xs transition">
+            Accept Order (Earn ₹${o.fare})
+          </button>
+        </div>
+      `).join('');
+    }
+
+    async function riderAcceptOrder(orderId) {
+      const user = appState.currentUser;
+      if (!user || Number(user.wallet_balance) <= 10) {
+        showToast('Low Balance', 'Maintain above ₹10 wallet balance to accept rides.');
+        return;
+      }
+
+      const updates = {
+        status: 'accepted',
+        rider_name: user.name,
+        rider_phone: user.phone,
+        rider_bike: user.bike_number
+      };
+
+      try {
+        if (supabaseClient && !String(orderId).startsWith('ORD-')) {
+          await supabaseClient.from('orders').update(updates).eq('id', orderId);
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+
+      updateLocalOrderFallback(orderId, updates);
+      await syncRealtimeData();
+      showToast('Order Accepted!', 'Proceed to pickup location and ask customer for the 4-digit Start OTP.');
+    }
+
+    async function riderVerifyStartOtp() {
+      const order = appState.activeOrder;
+      if (!order) return;
+      const enteredOtp = document.getElementById('riderStartOtpInput').value.trim();
+      const expectedOtp = String(order.ride_otp || '');
+
+      if (enteredOtp !== expectedOtp) {
+        showToast('Incorrect OTP', 'Please enter the exact 4-digit OTP displayed on the customer screen.');
+        return;
+      }
+
+      try {
+        if (supabaseClient && !String(order.id).startsWith('ORD-')) {
+          await supabaseClient.from('orders').update({ status: 'started' }).eq('id', order.id);
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+
+      updateLocalOrderFallback(order.id, { status: 'started' });
+      document.getElementById('riderStartOtpInput').value = '';
+      await syncRealtimeData();
+      showToast('Trip Started!', 'Drive safely to the destination.');
+    }
+
+    async function riderCompleteRide() {
+      const order = appState.activeOrder;
+      const user = appState.currentUser;
+      if (!order || !user) return;
+
+      // Auto-deduct 15% platform commission (minimum ₹5) from Rider's wallet & add to Platform Earnings
+      const fare = Number(order.fare || 20);
+      const commission = Math.max(5, +(fare * 0.15).toFixed(2));
+      const newWallet = Math.max(0, +(Number(user.wallet_balance) - commission).toFixed(2));
+
+      user.wallet_balance = newWallet;
+      if (newWallet <= 10) user.is_online = false;
+      localStorage.setItem('qr_session_user', JSON.stringify(user));
+
+      appState.platformEarnings = +(appState.platformEarnings + commission).toFixed(2);
+      localStorage.setItem('qr_platform_earnings', String(appState.platformEarnings));
+
+      try {
+        if (supabaseClient) {
+          if (!String(order.id).startsWith('ORD-')) {
+            await supabaseClient.from('orders').update({ status: 'completed' }).eq('id', order.id);
+          }
+          await supabaseClient.from('riders').update({
+            wallet_balance: newWallet,
+            is_online: user.is_online
+          }).eq('phone', user.phone);
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+
+      updateLocalOrderFallback(order.id, { status: 'completed' });
+      updateRiderWalletUI();
+      await syncRealtimeData();
+      showToast('Ride Completed!', `Collect ₹${fare} (${order.payment_method}). ₹${commission} platform fee deducted.`);
+    }
+
+    // -----------------------------------------------------------
+    // 9. REAL-TIME POLLING (EVERY 3 SECONDS) + LOCAL FALLBACK
+    // -----------------------------------------------------------
+    function getLocalOrders() {
+      try {
+        return JSON.parse(localStorage.getItem('qr_orders_cache') || '[]');
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveLocalOrderFallback(order) {
+      const list = getLocalOrders();
+      const idx = list.findIndex(item => String(item.id) === String(order.id));
+      if (idx >= 0) list[idx] = { ...list[idx], ...order };
+      else list.unshift(order);
+      localStorage.setItem('qr_orders_cache', JSON.stringify(list.slice(0, 50)));
+    }
+
+    function updateLocalOrderFallback(orderId, patch) {
+      const list = getLocalOrders();
+      const idx = list.findIndex(item => String(item.id) === String(orderId));
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], ...patch };
+        localStorage.setItem('qr_orders_cache', JSON.stringify(list));
+      }
+    }
+
+    async function syncRealtimeData() {
+      let mergedOrders = getLocalOrders();
+      let ridersList = [];
+
+      if (supabaseClient) {
+        try {
+          const { data: dbOrders } = await supabaseClient
+            .from('orders')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(40);
+
+          if (Array.isArray(dbOrders)) {
+            // Merge DB orders with any local-only orders
+            const dbIds = new Set(dbOrders.map(o => String(o.id)));
+            const localOnly = mergedOrders.filter(o => String(o.id).startsWith('ORD-') && !dbIds.has(String(o.id)));
+            mergedOrders = [...dbOrders, ...localOnly];
+          }
+
+          const { data: dbRiders } = await supabaseClient.from('riders').select('*');
+          if (Array.isArray(dbRiders)) {
+            ridersList = dbRiders;
+          }
+        } catch (err) {
+          console.warn('Polling sync notice:', err);
+        }
+      }
+
+      appState.allOrders = mergedOrders;
+      appState.allRiders = ridersList;
+
+      // Sync active user wallet from DB if Rider
+      if (appState.currentUser && appState.currentUser.role === 'rider') {
+        const freshRider = ridersList.find(r => r.phone === appState.currentUser.phone);
+        if (freshRider) {
+          appState.currentUser.wallet_balance = freshRider.wallet_balance;
+          updateRiderWalletUI();
+        }
+        renderRiderOrdersFeed();
+      }
+
+      // Sync Customer active ride state & trigger 5-star rating popup on completion
+      if (appState.currentUser && appState.currentUser.role === 'customer') {
+        const myOrders = mergedOrders.filter(o => o.customer_phone === appState.currentUser.phone);
+        const ongoing = myOrders.find(o => o.status === 'pending' || o.status === 'accepted' || o.status === 'started');
+
+        if (appState.activeOrder && !ongoing) {
+          const justFinished = myOrders.find(o => String(o.id) === String(appState.activeOrder.id));
+          if (justFinished && justFinished.status === 'completed') {
+            setStarRating(5);
+            document.getElementById('ratingModal').classList.remove('hidden');
+          }
+        }
+
+        appState.activeOrder = ongoing || null;
+        renderCustomerOrderUI();
+      }
+
+      // If Admin dashboard is open, refresh Admin stats
+      if (!document.getElementById('adminDashboardContent').classList.contains('hidden')) {
+        renderAdminDashboard();
+      }
+    }
+
+    function startRealtimePolling() {
+      syncRealtimeData();
+      if (appState.pollingTimer) clearInterval(appState.pollingTimer);
+      appState.pollingTimer = setInterval(syncRealtimeData, 3000);
+    }
+
+    // -----------------------------------------------------------
+    // 10. 24/7 QUICKRIDE AI ASSISTANT & SUPPORT POPUP
+    // -----------------------------------------------------------
+    function openSupportModal() {
+      document.getElementById('supportModal').classList.remove('hidden');
+      const box = document.getElementById('aiChatMessages');
+      if (!box.innerHTML.trim()) {
+        resetAiChatGreeting();
+      }
+    }
+
+    function resetAiChatGreeting() {
+      const box = document.getElementById('aiChatMessages');
+      if (!box) return;
+      box.innerHTML = `
+        <div class="bg-white border border-gray-200 rounded-2xl rounded-tl-none p-2.5 text-[#111111] font-medium shadow-xs">
+          ${t('aiGreeting')}
+        </div>
+      `;
+    }
+
+    function appendAiChatBubble(sender, text) {
+      const box = document.getElementById('aiChatMessages');
+      const div = document.createElement('div');
+      if (sender === 'user') {
+        div.className = 'bg-[#111111] text-[#FFD600] rounded-2xl rounded-tr-none p-2.5 font-bold ml-8 text-right';
+      } else {
+        div.className = 'bg-white border border-gray-200 rounded-2xl rounded-tl-none p-2.5 text-[#111111] font-medium mr-6';
+      }
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function sendAiChip(topic) {
+      const labels = {
+        fare: t('chipFare'),
+        promo: t('chipPromo'),
+        parcel: t('chipParcel'),
+        wallet: t('chipWallet')
+      };
+      const replies = {
+        fare: t('aiFareReply'),
+        promo: t('aiPromoReply'),
+        parcel: t('aiParcelReply'),
+        wallet: t('aiWalletReply')
+      };
+      appendAiChatBubble('user', labels[topic]);
+      setTimeout(() => appendAiChatBubble('ai', replies[topic]), 300);
+    }
+
+    function sendAiUserMessage() {
+      const input = document.getElementById('aiChatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      appendAiChatBubble('user', text);
+
+      const lower = text.toLowerCase();
+      let reply = t('aiGreeting');
+      if (lower.includes('fare') || lower.includes('price') || lower.includes('cost') || lower.includes('km')) {
+        reply = t('aiFareReply');
+      } else if (lower.includes('promo') || lower.includes('discount') || lower.includes('coupon') || lower.includes('quick10')) {
+        reply = t('aiPromoReply');
+      } else if (lower.includes('parcel') || lower.includes('package') || lower.includes('delivery')) {
+        reply = t('aiParcelReply');
+      } else if (lower.includes('wallet') || lower.includes('rider') || lower.includes('recharge')) {
+        reply = t('aiWalletReply');
+      } else {
+        reply = `${t('aiFareReply')} For direct assistance, tap "Chat on WhatsApp" above (+917055408824).`;
+      }
+      setTimeout(() => appendAiChatBubble('ai', reply), 350);
+    }
+
+    // -----------------------------------------------------------
+    // 11. HIDDEN OWNER ADMIN PANEL (?admin=subhnn + 7055408824 + 248899)
+    // -----------------------------------------------------------
+    function checkAdminUrlAccess() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('admin') === 'subhnn') {
+        document.getElementById('splashScreen').classList.add('hidden');
+        document.getElementById('authScreen').classList.add('hidden');
+        document.getElementById('customerApp').classList.add('hidden');
+        document.getElementById('riderApp').classList.add('hidden');
+        document.getElementById('adminPortalScreen').classList.remove('hidden');
+        return true;
+      }
+      return false;
+    }
+
+    function verifyAdminAccess() {
+      const phone = document.getElementById('adminPhoneInput').value.trim();
+      const pass = document.getElementById('adminPassInput').value.trim();
+
+      if (phone === '7055408824' && pass === '248899') {
+        document.getElementById('adminLoginGate').classList.add('hidden');
+        document.getElementById('adminDashboardContent').classList.remove('hidden');
+        startRealtimePolling();
+        renderAdminDashboard();
+        showToast('Owner Authenticated', 'Welcome back to QuickRide Executive Dashboard.');
+      } else {
+        showToast('Access Denied', 'Invalid Owner Phone Number or 6-Digit Master Password.');
+      }
+    }
+
+    function exitAdminMode() {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      window.location.href = cleanUrl;
+    }
+
+    function renderAdminDashboard() {
+      const completedOrders = appState.allOrders.filter(o => o.status === 'completed');
+      // Calculate platform commission from completed orders if larger than stored
+      const computedCommission = completedOrders.reduce((acc, o) => acc + Math.max(5, Number(o.fare || 20) * 0.15), 0);
+      const totalWithdrawn = appState.withdrawalHistory.reduce((acc, w) => acc + Number(w.amount || 0), 0);
+      const availableBal = Math.max(0, +(Math.max(appState.platformEarnings, computedCommission) - totalWithdrawn).toFixed(2));
+
+      document.getElementById('adminTotalRides').textContent = completedOrders.length;
+      document.getElementById('adminAvailableBalance').textContent = availableBal.toFixed(2);
+      document.getElementById('modalAdminAvailBal').textContent = availableBal.toFixed(2);
+
+      // Render Registered Riders
+      const ridersContainer = document.getElementById('adminRidersList');
+      if (!appState.allRiders.length) {
+        ridersContainer.innerHTML = `<p class="text-xs text-gray-400">No registered riders in Supabase yet.</p>`;
+      } else {
+        ridersContainer.innerHTML = appState.allRiders.map(r => `
+          <div class="bg-[#111111] p-3 rounded-xl border border-white/10 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-extrabold text-white truncate">${r.name} <span class="text-[#FFD600]">(${r.bike_number || 'BIKE'})</span></p>
+              <p class="text-[11px] text-gray-400">+91 ${r.phone} • Wallet: <strong class="text-emerald-400">₹${Number(r.wallet_balance || 0).toFixed(0)}</strong></p>
+            </div>
+            <div class="flex gap-1.5 shrink-0">
+              <button onclick="adminTopupRider('${r.phone}', ${Number(r.wallet_balance || 0)}, 100)" class="px-2.5 py-1.5 rounded-lg bg-[#FFD600] text-[#111111] text-[11px] font-extrabold">+₹100</button>
+              <button onclick="adminTopupRider('${r.phone}', ${Number(r.wallet_balance || 0)}, 200)" class="px-2.5 py-1.5 rounded-lg bg-emerald-500 text-white text-[11px] font-extrabold">+₹200</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Render Orders List
+      const ordersContainer = document.getElementById('adminOrdersList');
+      if (!appState.allOrders.length) {
+        ordersContainer.innerHTML = `<p class="text-xs text-gray-400">No platform orders recorded yet.</p>`;
+      } else {
+        ordersContainer.innerHTML = appState.allOrders.slice(0, 15).map(o => `
+          <div class="bg-[#111111] p-3 rounded-xl border border-white/10 text-xs flex items-center justify-between">
+            <div class="min-w-0 pr-2">
+              <p class="font-bold text-white truncate">${o.customer_name} • <span class="uppercase text-[#FFD600]">${o.service_type}</span></p>
+              <p class="text-[11px] text-gray-400 truncate">${o.pickup_location} → ${o.drop_location}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="font-extrabold text-white">₹${o.fare}</p>
+              <span class="text-[10px] uppercase font-bold ${o.status === 'completed' ? 'text-emerald-400' : 'text-amber-400'}">${o.status}</span>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Render Withdrawal History
+      const wHistContainer = document.getElementById('adminWithdrawalHistoryList');
+      if (!appState.withdrawalHistory.length) {
+        wHistContainer.innerHTML = `<p class="text-gray-500 text-xs">No withdrawals initiated yet.</p>`;
+      } else {
+        wHistContainer.innerHTML = appState.withdrawalHistory.map(w => `
+          <div class="bg-[#111111] p-2.5 rounded-xl border border-white/10 flex items-center justify-between">
+            <div>
+              <p class="font-bold text-white">₹${w.amount} via ${w.method}</p>
+              <p class="text-[10px] text-gray-400">${w.destination} • ${w.date}</p>
+            </div>
+            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">${w.status}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    async function adminTopupRider(phone, currentBal, addAmount) {
+      const updatedBal = currentBal + addAmount;
+      try {
+        if (supabaseClient) {
+          await supabaseClient.from('riders').update({ wallet_balance: updatedBal }).eq('phone', phone);
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+      await syncRealtimeData();
+      showToast('Wallet Credited', `Added +₹${addAmount} to rider +91 ${phone}. New balance: ₹${updatedBal}`);
+    }
+
+    function openAdminWithdrawModal() {
+      renderAdminDashboard();
+      document.getElementById('adminWithdrawModal').classList.remove('hidden');
+    }
+
+    function setPayoutMethod(method) {
+      appState.payoutMethod = method;
+      const upiTab = document.getElementById('payoutTabUpi');
+      const bankTab = document.getElementById('payoutTabBank');
+      const upiFields = document.getElementById('withdrawUpiFields');
+      const bankFields = document.getElementById('withdrawBankFields');
+
+      if (method === 'upi') {
+        upiTab.className = 'py-2 rounded-xl text-xs font-extrabold bg-[#FFD600] text-[#111111]';
+        bankTab.className = 'py-2 rounded-xl text-xs font-extrabold text-gray-400';
+        upiFields.classList.remove('hidden');
+        bankFields.classList.add('hidden');
+      } else {
+        bankTab.className = 'py-2 rounded-xl text-xs font-extrabold bg-[#FFD600] text-[#111111]';
+        upiTab.className = 'py-2 rounded-xl text-xs font-extrabold text-gray-400';
+        bankFields.classList.remove('hidden');
+        upiFields.classList.add('hidden');
+      }
+    }
+
+    function processAdminWithdrawal() {
+      const avail = parseFloat(document.getElementById('adminAvailableBalance').textContent || '0');
+      const amount = parseFloat(document.getElementById('withdrawAmountInput').value || '0');
+
+      if (isNaN(amount) || amount <= 0) {
+        showToast('Invalid Amount', 'Please enter a valid withdrawal amount.');
+        return;
+      }
+      if (amount > avail) {
+        showToast('Insufficient Balance', `Available platform commission is ₹${avail.toFixed(2)}.`);
+        return;
+      }
+
+      let methodLabel = '';
+      let destination = '';
+
+      if (appState.payoutMethod === 'upi') {
+        const app = document.getElementById('withdrawUpiApp').value;
+        const upiId = document.getElementById('withdrawUpiIdInput').value.trim();
+        if (!upiId) {
+          showToast('UPI Required', 'Please enter your UPI ID or Mobile Number.');
+          return;
+        }
+        methodLabel = `UPI (${app})`;
+        destination = upiId;
+      } else {
+        const holder = document.getElementById('withdrawBankHolder').value.trim();
+        const acc = document.getElementById('withdrawBankAcc').value.trim();
+        const ifsc = document.getElementById('withdrawBankIfsc').value.trim().toUpperCase();
+        if (!holder || !acc || !ifsc) {
+          showToast('Bank Details Required', 'Please fill Account Holder, Account Number, and IFSC Code.');
+          return;
+        }
+        methodLabel = 'Bank IMPS';
+        destination = `${holder} • A/C ${acc.slice(-4)} (${ifsc})`;
+      }
+
+      const entry = {
+        id: 'WD-' + Date.now(),
+        amount: amount.toFixed(2),
+        method: methodLabel,
+        destination,
+        status: 'Transfer Initiated (2–5 Mins)',
+        date: new Date().toLocaleString()
+      };
+
+      appState.withdrawalHistory.unshift(entry);
+      localStorage.setItem('qr_withdrawals', JSON.stringify(appState.withdrawalHistory));
+
+      document.getElementById('withdrawAmountInput').value = '';
+      closeModal('adminWithdrawModal');
+      renderAdminDashboard();
+      showToast('Transfer Initiated (2–5 Mins)', `₹${amount.toFixed(2)} payout sent to ${destination}.`, 8000);
+    }
+
+    function closeModal(modalId) {
+      document.getElementById(modalId).classList.add('hidden');
+    }
+
+    // -----------------------------------------------------------
+    // 12. APP INITIALIZATION ON LOAD
+    // -----------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) window.lucide.createIcons();
+      setupPwaAssets();
+      setupOtpInputs();
+      resetAiChatGreeting();
+
+      // Check Hidden Admin URL first (?admin=subhnn)
+      if (checkAdminUrlAccess()) return;
+
+      // Animate Splash Screen & Restore Session if Logged In
+      setTimeout(() => {
+        const bar = document.getElementById('splashBar');
+        if (bar) bar.style.width = '100%';
+      }, 150);
+
+      setTimeout(() => {
+        const splash = document.getElementById('splashScreen');
+        splash.classList.add('opacity-0', 'pointer-events-none');
+        setTimeout(() => splash.classList.add('hidden'), 500);
+
+        const savedSession = localStorage.getItem('qr_session_user');
+        if (savedSession) {
+          try {
+            appState.currentUser = JSON.parse(savedSession);
+            enterAuthenticatedApp();
+          } catch (_) {
+            localStorage.removeItem('qr_session_user');
+          }
+        }
+      }, 1400);
+    });
+  </script>
+</body>
+</html>
